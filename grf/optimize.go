@@ -63,7 +63,7 @@ func (a *Archive) Dedup(ctx context.Context, progress chan<- int64) (bool, error
 
 	var totalProcessed int64
 	found := false
-	byOffset := make(map[uint32]*FileHeader)
+	byOffset := make(map[uint64]*FileHeader)
 	hashMap := make(map[FileHeaderHash]*FileHeader)
 	for _, h := range a.entriesInSequence {
 		if h.Deleted {
@@ -215,7 +215,7 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 	defer a.rebuildLinks()
 
 	// Take inventory
-	byOffset := make(map[uint32]*FileHeader)     // For detecting links
+	byOffset := make(map[uint64]*FileHeader)     // For detecting links
 	links := make(map[*FileHeader][]*FileHeader) // original -> links
 	var currentSequence []*FileHeader            // For moving files
 	for _, h := range a.entriesInSequence {
@@ -258,7 +258,7 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 	} else if a.FileTableOffset < currentSequence[ls-1].EndOffset() {
 		// File table not last
 		a.hasChanges = true
-	} else if a.insertOffset < a.FileTableOffset+8+a.FileTableCompressedSize+padding(a.FileTableCompressedSize) {
+	} else if a.insertOffset < a.FileTableOffset+uint64(a.fileTableFieldsSize+a.FileTableCompressedSize+padding(a.FileTableCompressedSize)) {
 		// File table not aligned
 		a.insertOffset = currentSequence[ls-1].EndOffset()
 		a.hasChanges = true
@@ -276,11 +276,12 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 		}
 	}
 
-	// The file table acts as its own file in last place
+	// The file table (with the fields in front of it) acts as its own file in
+	// last place
 	ftHeader := FileHeader{
 		Name:           ".filetable",
-		CompressedSize: a.FileTableCompressedSize + 8,
-		AlignedLength:  a.FileTableCompressedSize + 8 + padding(a.FileTableCompressedSize),
+		CompressedSize: a.fileTableFieldsSize + a.FileTableCompressedSize,
+		AlignedLength:  a.fileTableFieldsSize + a.FileTableCompressedSize + padding(a.FileTableCompressedSize),
 		Size:           a.FileTableSize,
 		Flags:          FileFlag,
 		Offset:         a.FileTableOffset,
@@ -298,9 +299,9 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 	// Allocate 32MiB buffer
 	buffer := make([]uint8, 1<<25)
 	bs := int64(len(buffer))
-	bl := uint32(len(buffer))
+	bl := uint64(len(buffer))
 
-	moveFile := func(hdi, hsi int, dst uint32) error {
+	moveFile := func(hdi, hsi int, dst uint64) error {
 		// Assumes there is enough space at the destination (incl. new alignment)
 		h := currentSequence[hsi]
 		ho := h.Offset
@@ -325,8 +326,8 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 		currentSequence[hdi] = h
 
 		// Update insert offset if needed
-		if dst+h.AlignedLength > a.insertOffset {
-			a.insertOffset = dst + h.AlignedLength
+		if end := h.EndOffset(); end > a.insertOffset {
+			a.insertOffset = end
 		}
 
 		return nil
@@ -345,8 +346,8 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 			copy(currentSequence[fhi:ls-1], currentSequence[fhi+1:ls])
 			currentSequence[ls-1] = &ftHeader
 		}
-		ftHeader.CompressedSize = a.FileTableCompressedSize + 8
-		ftHeader.AlignedLength = a.FileTableCompressedSize + 8 + padding(a.FileTableCompressedSize)
+		ftHeader.CompressedSize = a.fileTableFieldsSize + a.FileTableCompressedSize
+		ftHeader.AlignedLength = a.fileTableFieldsSize + a.FileTableCompressedSize + padding(a.FileTableCompressedSize)
 		ftHeader.Size = a.FileTableSize
 		ftHeader.Offset = a.FileTableOffset
 		return nil
@@ -354,7 +355,7 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 
 	var totalProcessed int64
 	var j int    // Index into currentSequence
-	var o uint32 // Current offset
+	var o uint64 // Current offset
 
 	for _, h := range a.entriesInSequence {
 		if h.Deleted || h.Linkname != "" {
@@ -375,7 +376,7 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 			j++
 			// Alignment error forces file move; proceed otherwise
 			if h.AlignedLength == h.CompressedSize+padding(h.CompressedSize) {
-				o += h.AlignedLength
+				o += uint64(h.AlignedLength)
 				totalProcessed += int64(h.CompressedSize)
 				if progress != nil {
 					progress <- totalProcessed
@@ -385,7 +386,7 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 		}
 
 		// Move files out of the way, if needed
-		endo := o + h.CompressedSize + padding(h.CompressedSize)
+		endo := o + uint64(h.CompressedSize+padding(h.CompressedSize))
 		if currentSequence[j].Offset < endo {
 			if a.hasChanges {
 				// Finish last sequence of successful moves
@@ -412,7 +413,7 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 					j++
 					continue
 				}
-				s := currentSequence[j].CompressedSize + padding(currentSequence[j].CompressedSize)
+				s := uint64(currentSequence[j].CompressedSize + padding(currentSequence[j].CompressedSize))
 				k := j
 				// Find an insertion spot
 				for k+1 < ls && (currentSequence[k].EndOffset() < endo || currentSequence[k].spaceBetween(currentSequence[k+1]) < s) {
@@ -462,8 +463,13 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 		}
 
 		if h.Offset == o {
-			// Alignment error fixed
+			// Alignment error fixed; the space behind the file has been
+			// cleared above (j already points past it)
 			h.AlignedLength = h.CompressedSize + padding(h.CompressedSize)
+			for _, e := range links[h] {
+				e.AlignedLength = h.AlignedLength
+			}
+			o += uint64(h.AlignedLength)
 			totalProcessed += int64(h.CompressedSize)
 			if progress != nil {
 				progress <- totalProcessed
@@ -482,7 +488,7 @@ func (a *Archive) Defragment(ctx context.Context, progress chan<- int64) error {
 		}
 
 		j++
-		o += h.AlignedLength
+		o += uint64(h.AlignedLength)
 		totalProcessed += int64(h.CompressedSize)
 		if progress != nil {
 			progress <- totalProcessed

@@ -289,7 +289,7 @@ func (a *Archive) HashAll(streamHash bool, ctx context.Context, progress chan<- 
 
 	var totalProcessed int64
 	all := make(map[string]FileHeaderHash)
-	byOffset := make(map[uint32]*FileHeader)
+	byOffset := make(map[uint64]*FileHeader)
 	fileErrors := make(map[string]error)
 	for _, h := range consecutiveEntries {
 		if h.Deleted {
@@ -376,7 +376,7 @@ func (a *Archive) VerifyAll(streamHash bool, hashMap map[string]FileHeaderHash, 
 
 	var totalProcessed int64
 	var fileNames []string
-	byOffset := make(map[uint32]*FileHeader)
+	byOffset := make(map[uint64]*FileHeader)
 	fileErrors := make(map[string]error)
 	for _, h := range consecutiveEntries {
 		if !h.Deleted {

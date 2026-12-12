@@ -46,19 +46,15 @@ type updateEntry struct {
 	linkpath  string
 }
 
-func runUpdate(grfFilePath, keyFilePath string, inputPatterns []string, compress int, pipeline, koreanFilenames, quiet bool) bool {
+func runUpdate(grfFilePath, keyFilePath string, inputPatterns []string, compress int, pipeline, koreanFilenames, wide, quiet bool) bool {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Println("Error while getting current directory:", err)
 		return false
 	}
 
-	ar, err := grf.Open(grfFilePath, false, koreanFilenames)
-	if err != nil && os.IsNotExist(err) {
-		ar, err = grf.Create(grfFilePath, koreanFilenames)
-	}
-	if err != nil {
-		fmt.Println("Error while opening GRF file:", err)
+	ar := openOrCreate(grfFilePath, false, koreanFilenames, wide)
+	if ar == nil {
 		return false
 	}
 	defer ar.Close()
