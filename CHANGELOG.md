@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
+The `grf` package has incompatible API changes, listed under Changed. The command-line interface and existing archives are unaffected.
+
 ### Added
 
 - Support for the wide GRF format (version 0x300) used by newer clients, which has 64-bit offsets, and for the `Event Horizon` signature. Both are read automatically, and an archive's signature is kept when it is changed.
@@ -75,7 +79,8 @@ First tagged release.
 - Read errors in filebases, checksum, whiteout, integrity and `SYMLINKS` files were silently ignored, so a truncated file could be processed as if it were complete.
 - Hex hashes of the wrong length were partially accepted.
 
-[Unreleased]: https://github.com/p2k/ropa/compare/v1.0.2...HEAD
+[Unreleased]: https://github.com/p2k/ropa/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/p2k/ropa/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/p2k/ropa/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/p2k/ropa/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/p2k/ropa/releases/tag/v1.0.0
