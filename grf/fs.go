@@ -204,7 +204,7 @@ func (f *ArchivedFile) Stat() (fs.FileInfo, error) {
 
 func (f *ArchivedFile) switchContextsIfNeeded() error {
 	if f.a.lf != f {
-		_, err := f.a.rfile.Seek(int64(f.h.Offset+f.h.CompressedSize)-f.lr.N+LogicalStartOffset, io.SeekStart)
+		_, err := f.a.rfile.Seek(int64(f.h.Offset+uint64(f.h.CompressedSize))-f.lr.N+LogicalStartOffset, io.SeekStart)
 		if err != nil {
 			return err
 		}

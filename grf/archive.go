@@ -49,7 +49,6 @@ import (
 )
 
 var (
-	magicBytes    = append([]byte("Master of Magic"), 0)
 	euckrEncoder  = korean.EUCKR.NewEncoder()
 	euckrDecoder  = korean.EUCKR.NewDecoder()
 	cp1252Encoder = charmap.Windows1252.NewEncoder()
@@ -63,7 +62,22 @@ var (
 
 	// ErrInvalidKey is returned if the provided encryption key is invalid.
 	ErrInvalidKey = errors.New("invalid encryption key")
+
+	// ErrTooLargeForNarrow is returned if data would end beyond 4 GiB in an
+	// archive using the narrow (0x200) format, whose offsets are 32 bits wide.
+	ErrTooLargeForNarrow = errors.New("archive too large for the narrow (0x200) format")
+
+	// MagicBytesMaster is the classic signature at the start of a GRF file.
+	MagicBytesMaster = append([]byte("Master of Magic"), 0)
+
+	// MagicBytesHorizon is the signature used by some newer GRF files. Only
+	// the first 14 bytes ("Event Horizon" and a null) identify it; the last two
+	// vary between files and have no known meaning. ROPA writes "PA".
+	MagicBytesHorizon = append([]byte("Event Horizon"), 0, 'P', 'A')
 )
+
+// magicPrefixHorizon is the part of MagicBytesHorizon that identifies it.
+const magicPrefixHorizon = "Event Horizon\x00"
 
 const (
 	// LogicalStartOffset is the offset where the logical data of the GRF starts.
@@ -78,9 +92,16 @@ const (
 
 	// EncryptionInfoFileName is the internal name of the marker file for encryption which also holds the CRC32 of the key.
 	EncryptionInfoFileName = "__encryption.info"
+
+	// VersionNarrow is the classic GRF version 0x200 with 32-bit offsets.
+	VersionNarrow = 0x200
+
+	// VersionWide is the newer GRF version 0x300 ("wide" format) with 64-bit
+	// offsets in the header and the file table.
+	VersionWide = 0x300
 )
 
-func padding(s uint32) uint32 {
+func padding[T uint32 | uint64](s T) T {
 	m := s & 7
 	if m == 0 {
 		return 0
@@ -391,7 +412,7 @@ type FileHeader struct {
 	// Offset is the position of the compressed data relative to the GRF header in bytes.
 	//
 	// Manipulating this value directly is discouraged.
-	Offset uint32
+	Offset uint64
 
 	// Deleted marks the file as deleted.
 	Deleted bool
@@ -414,21 +435,25 @@ type FileHeader struct {
 }
 
 // EndOffset calculates the file's end position including alignment
-func (h *FileHeader) EndOffset() uint32 {
-	return h.Offset + h.AlignedLength
+func (h *FileHeader) EndOffset() uint64 {
+	return h.Offset + uint64(h.AlignedLength)
 }
 
-func (h *FileHeader) spaceBetween(other *FileHeader) uint32 {
-	return other.Offset - h.Offset - h.AlignedLength
+func (h *FileHeader) spaceBetween(other *FileHeader) uint64 {
+	return other.Offset - h.Offset - uint64(h.AlignedLength)
 }
 
 // WriteTo writes the file header to the given writer.
 //
-// Uses the given encoder to encode the file name. If the file is marked as
+// Uses the given encoder to encode the file name. The wide (0x300) format
+// stores the offset in 64 instead of 32 bits. If the file is marked as
 // deleted, this will return io.ErrUnexpectedEOF.
-func (h *FileHeader) WriteTo(w io.Writer, e FileNameEncoder) (int64, error) {
+func (h *FileHeader) WriteTo(w io.Writer, e FileNameEncoder, wide bool) (int64, error) {
 	if h.Deleted {
 		return 0, io.ErrUnexpectedEOF
+	}
+	if !wide && h.Offset > math.MaxUint32 {
+		return 0, ErrTooLargeForNarrow
 	}
 	bName := strings.Join(strings.Split(h.Name, "/"), "\\")
 	kName, err := e(bName)
@@ -439,23 +464,36 @@ func (h *FileHeader) WriteTo(w io.Writer, e FileNameEncoder) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	v := make([]byte, 18)
+	v := make([]byte, 1+fileHeaderSize(wide))
 	binary.LittleEndian.PutUint32(v[1:], h.CompressedSize)
 	binary.LittleEndian.PutUint32(v[5:], h.AlignedLength)
 	binary.LittleEndian.PutUint32(v[9:], h.Size)
 	v[13] = h.Flags
-	binary.LittleEndian.PutUint32(v[14:], h.Offset)
+	if wide {
+		binary.LittleEndian.PutUint64(v[14:], h.Offset)
+	} else {
+		binary.LittleEndian.PutUint32(v[14:], uint32(h.Offset))
+	}
 	_, err = w.Write(v)
 	if err != nil {
 		return 0, err
 	}
-	return int64(n1) + 18, nil
+	return int64(n1 + len(v)), nil
+}
+
+// fileHeaderSize is the size of a file table entry without its name.
+func fileHeaderSize(wide bool) int {
+	if wide {
+		return 21
+	}
+	return 17
 }
 
 // ReadFrom reads a file header from the given buffered reader.
 //
-// Uses the given decoder to decode the file name.
-func (h *FileHeader) ReadFrom(r *bufio.Reader, d FileNameDecoder) error {
+// Uses the given decoder to decode the file name. The wide (0x300) format
+// stores the offset in 64 instead of 32 bits.
+func (h *FileHeader) ReadFrom(r *bufio.Reader, d FileNameDecoder, wide bool) error {
 	kName, err := r.ReadBytes(0)
 	if err != nil {
 		return err
@@ -465,7 +503,7 @@ func (h *FileHeader) ReadFrom(r *bufio.Reader, d FileNameDecoder) error {
 		return err
 	}
 	h.Name = strings.Join(strings.Split(sName, "\\"), "/")
-	v := make([]byte, 17)
+	v := make([]byte, fileHeaderSize(wide))
 	_, err = io.ReadFull(r, v)
 	if err != nil {
 		return err
@@ -477,7 +515,11 @@ func (h *FileHeader) ReadFrom(r *bufio.Reader, d FileNameDecoder) error {
 	}
 	h.Size = binary.LittleEndian.Uint32(v[8:])
 	h.Flags = v[12]
-	h.Offset = binary.LittleEndian.Uint32(v[13:])
+	if wide {
+		h.Offset = binary.LittleEndian.Uint64(v[13:])
+	} else {
+		h.Offset = uint64(binary.LittleEndian.Uint32(v[13:]))
+	}
 	return nil
 }
 
@@ -499,6 +541,13 @@ type Archive struct {
 	// Changing this value has no effect.
 	IsReadonly bool
 
+	// MagicBytes is the 16-byte signature at the start of the file, usually
+	// MagicBytesMaster or MagicBytesHorizon. It is kept as read and written back
+	// when the archive is finalized.
+	//
+	// Change it with SetMagicBytes.
+	MagicBytes []byte
+
 	// Key is the GRF key formerly used for encryption.
 	//
 	// By default this contains bytes with values of 1 through 14.
@@ -506,19 +555,20 @@ type Archive struct {
 
 	// Seed is a random value formerly used for encryption.
 	//
-	// This value should always be zero.
+	// This value should always be zero. The wide format has no room for it.
 	Seed uint32
 
 	// FilesCount is the real number of files currently present in the GRF.
 	FilesCount uint32
 
-	// Version is the GRF file's version.
+	// Version is the GRF file's version: VersionNarrow (0x200) or VersionWide
+	// (0x300).
 	//
-	// This value should always be 0x200
+	// Change it with SetWide.
 	Version uint32
 
 	// FileTableOffset is the position of the compressed file table relative to the GRF header in bytes.
-	FileTableOffset uint32
+	FileTableOffset uint64
 
 	// FileTableCompressedSize is the size of the compressed file table in bytes.
 	FileTableCompressedSize uint32
@@ -539,23 +589,40 @@ type Archive struct {
 	entriesInSequence []*FileHeader
 	entriesByName     map[string]*FileHeader
 	folders           map[string]map[string]bool
-	linkGroups        map[uint32][]*FileHeader // offset -> members, see links.go
+	linkGroups        map[uint64][]*FileHeader // offset -> members, see links.go
 
 	wfile        *os.File
 	rfile        io.ReadSeekCloser
 	hasChanges   bool
-	insertOffset uint32
+	insertOffset uint64
 	m            sync.RWMutex
 	lf           *ArchivedFile // last used archived file
+
+	// Size of the fields before the compressed file table as it is on disk:
+	// 8 (sizes) or 12 (zero word and sizes, wide format)
+	fileTableFieldsSize uint32
 
 	grfEditorKey []byte
 }
 
 // Create creates and opens a new GRF file at the given path.
 //
+// The archive uses the classic narrow (0x200) format with MagicBytesMaster.
 // The second parameter controls whether you want to use Korean filenames or
 // (mangled) filenames using the Windows-1252 codepage.
 func Create(name string, koreanFilenames bool) (*Archive, error) {
+	return create(name, koreanFilenames, VersionNarrow, MagicBytesMaster)
+}
+
+// CreateWide creates and opens a new GRF file at the given path using the
+// wide (0x300) format with MagicBytesHorizon.
+//
+// See Create for the second parameter.
+func CreateWide(name string, koreanFilenames bool) (*Archive, error) {
+	return create(name, koreanFilenames, VersionWide, MagicBytesHorizon)
+}
+
+func create(name string, koreanFilenames bool, version uint32, magic []byte) (*Archive, error) {
 	name, err := filepath.Abs(name)
 	if err != nil {
 		return nil, err
@@ -564,7 +631,7 @@ func Create(name string, koreanFilenames bool) (*Archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = file.Write(magicBytes)
+	_, err = file.Write(magic)
 	if err != nil {
 		file.Close()
 		return nil, err
@@ -572,7 +639,8 @@ func Create(name string, koreanFilenames bool) (*Archive, error) {
 	a := &Archive{
 		Name:            name,
 		KoreanFilenames: koreanFilenames,
-		Version:         0x200,
+		MagicBytes:      bytes.Clone(magic),
+		Version:         version,
 		wfile:           file,
 		rfile:           file,
 		hasChanges:      true,
@@ -647,10 +715,6 @@ func Open(name string, readonly, koreanFilenames bool) (*Archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	if fi.Size() > math.MaxUint32 {
-		return nil, &ArchiveError{"file too large"}
-	}
-	fileSize := uint32(fi.Size())
 	flag := os.O_RDWR
 	if readonly {
 		flag = os.O_RDONLY
@@ -660,7 +724,7 @@ func Open(name string, readonly, koreanFilenames bool) (*Archive, error) {
 		return nil, err
 	}
 
-	ar, err := OpenIO(file, fileSize, koreanFilenames)
+	ar, err := OpenIO(file, fi.Size(), koreanFilenames)
 	if err != nil {
 		return nil, err
 	}
@@ -676,9 +740,11 @@ func Open(name string, readonly, koreanFilenames bool) (*Archive, error) {
 
 // OpenIO opens a GRF file via the given io interface and file size.
 //
-// Archives opened like this are inherently read only. Close will be called on
-// the given interface when the archive is closed.
-func OpenIO(file io.ReadSeekCloser, fileSize uint32, koreanFilenames bool) (*Archive, error) {
+// Both the narrow (0x200) and the wide (0x300) format are supported, with
+// either MagicBytesMaster or MagicBytesHorizon. Archives opened like this are
+// inherently read only. Close will be called on the given interface when the
+// archive is closed.
+func OpenIO(file io.ReadSeekCloser, fileSize int64, koreanFilenames bool) (*Archive, error) {
 	// Auto-close on failure
 	success := false
 	defer func() {
@@ -687,48 +753,45 @@ func OpenIO(file io.ReadSeekCloser, fileSize uint32, koreanFilenames bool) (*Arc
 		}
 	}()
 
-	// Read primary header
-	v := make([]byte, 16)
-	n, err := file.Read(v)
-	if err != nil {
+	// Read primary header: magic (16), key (14), file table offset (4 or 8),
+	// seed (4, narrow only), file count (4) and version (4)
+	v := make([]byte, LogicalStartOffset)
+	_, err := io.ReadFull(file, v)
+	if err == io.EOF || err == io.ErrUnexpectedEOF {
+		return nil, &ArchiveError{"truncated file header"}
+	} else if err != nil {
 		return nil, err
 	}
-	if n != 16 {
-		return nil, &ArchiveError{"truncated file header"}
-	}
-	if !bytes.Equal(v, magicBytes) {
+	if !bytes.Equal(v[:16], MagicBytesMaster) && string(v[:len(magicPrefixHorizon)]) != magicPrefixHorizon {
 		return nil, &ArchiveError{"invalid file header"}
 	}
 	a := &Archive{
 		KoreanFilenames: koreanFilenames,
 		IsReadonly:      true,
+		MagicBytes:      bytes.Clone(v[:16]),
 		entriesByName:   make(map[string]*FileHeader),
 		folders:         make(map[string]map[string]bool),
 		rfile:           file,
 	}
-	n, err = file.Read(a.Key[:])
-	if err != nil {
-		return nil, err
-	}
-	if n != 14 {
-		return nil, &ArchiveError{"truncated file header"}
-	}
-	n, err = file.Read(v)
-	if err != nil {
-		return nil, err
-	}
-	if n != 16 {
-		return nil, &ArchiveError{"truncated file header"}
-	}
-	a.FileTableOffset = binary.LittleEndian.Uint32(v)
-	if a.FileTableOffset+50 > fileSize {
-		return nil, &ArchiveError{"truncated file"}
-	}
-	a.Seed = binary.LittleEndian.Uint32(v[4:])
-	a.FilesCount = binary.LittleEndian.Uint32(v[8:]) - a.Seed - 7
-	a.Version = binary.LittleEndian.Uint32(v[12:])
-	if a.Version != 0x200 {
+	copy(a.Key[:], v[16:30])
+	a.Version = binary.LittleEndian.Uint32(v[42:])
+	switch a.Version {
+	case VersionNarrow:
+		a.FileTableOffset = uint64(binary.LittleEndian.Uint32(v[30:]))
+		a.Seed = binary.LittleEndian.Uint32(v[34:])
+		a.FilesCount = binary.LittleEndian.Uint32(v[38:]) - a.Seed - 7
+		a.fileTableFieldsSize = 8
+	case VersionWide:
+		// No seed, and the count is stored as is
+		a.FileTableOffset = binary.LittleEndian.Uint64(v[30:])
+		a.FilesCount = binary.LittleEndian.Uint32(v[38:])
+		a.fileTableFieldsSize = 12
+	default:
 		return nil, &ArchiveError{"invalid version"}
+	}
+	tableStart := a.FileTableOffset + LogicalStartOffset
+	if tableStart > math.MaxInt64-uint64(a.fileTableFieldsSize) || int64(tableStart)+int64(a.fileTableFieldsSize) > fileSize {
+		return nil, &ArchiveError{"truncated file"}
 	}
 	a.entriesInSequence = make([]*FileHeader, int(a.FilesCount))
 
@@ -737,28 +800,30 @@ func OpenIO(file io.ReadSeekCloser, fileSize uint32, koreanFilenames bool) (*Arc
 	if !koreanFilenames {
 		d = InsaneFileNameDecoder
 	}
-	_, err = file.Seek(int64(a.FileTableOffset)+LogicalStartOffset, io.SeekStart)
+	_, err = file.Seek(int64(tableStart), io.SeekStart)
 	if err != nil {
 		return nil, err
 	}
-	_, err = file.Read(v[:8])
+	_, err = io.ReadFull(file, v[:a.fileTableFieldsSize])
 	if err != nil {
 		return nil, err
 	}
-	a.FileTableCompressedSize = binary.LittleEndian.Uint32(v)
-	if a.FileTableOffset+a.FileTableCompressedSize+LogicalStartOffset > fileSize {
+	sizes := v[a.fileTableFieldsSize-8:]
+	a.FileTableCompressedSize = binary.LittleEndian.Uint32(sizes)
+	if int64(tableStart)+int64(a.fileTableFieldsSize)+int64(a.FileTableCompressedSize) > fileSize {
 		return nil, &ArchiveError{"truncated file"}
 	}
-	a.FileTableSize = binary.LittleEndian.Uint32(v[4:])
+	a.FileTableSize = binary.LittleEndian.Uint32(sizes[4:])
 	r, err := zlib.NewReader(io.LimitReader(file, int64(a.FileTableCompressedSize)))
 	if err != nil {
 		return nil, err
 	}
 	br := bufio.NewReader(r)
-	var highestOffset, thisOffset uint32
+	wide := a.IsWide()
+	var highestOffset, thisOffset uint64
 	for i := range a.entriesInSequence {
 		h := &FileHeader{}
-		err = h.ReadFrom(br, d)
+		err = h.ReadFrom(br, d, wide)
 		if err != nil {
 			r.Close()
 			return nil, err
@@ -791,14 +856,86 @@ func OpenIO(file io.ReadSeekCloser, fileSize uint32, koreanFilenames bool) (*Arc
 	if highestOffset > a.FileTableOffset {
 		a.insertOffset = highestOffset
 	} else {
-		a.insertOffset = a.FileTableOffset + 8 + a.FileTableCompressedSize
-		pad := padding(a.FileTableCompressedSize)
-		if fileSize >= a.insertOffset+LogicalStartOffset+pad {
+		a.insertOffset = a.FileTableOffset + uint64(a.fileTableFieldsSize+a.FileTableCompressedSize)
+		pad := uint64(padding(a.FileTableCompressedSize))
+		if uint64(fileSize) >= a.insertOffset+LogicalStartOffset+pad {
 			// Padded file table
 			a.insertOffset += pad
 		}
 	}
 	return a, nil
+}
+
+// IsWide tells whether the archive uses the wide (0x300) format.
+func (a *Archive) IsWide() bool {
+	return a.Version == VersionWide
+}
+
+// SetWide changes the archive's format to wide (0x300) or narrow (0x200).
+//
+// The format is changed when the file table is written next, so the data stays
+// where it is. The magic bytes are not changed; see SetMagicBytes. Changing to
+// the narrow format fails with ErrTooLargeForNarrow if any data ends beyond
+// 4 GiB. The wide format has no seed, so the seed is reset to zero.
+func (a *Archive) SetWide(wide bool) error {
+	if a.wfile == nil {
+		return ErrReadOnly
+	}
+
+	a.m.Lock()
+	defer a.m.Unlock()
+
+	if wide == a.IsWide() {
+		return nil
+	}
+	if wide {
+		a.Version = VersionWide
+		a.Seed = 0
+	} else {
+		if !fitsNarrow(a.dataEnd()) {
+			return ErrTooLargeForNarrow
+		}
+		a.Version = VersionNarrow
+	}
+	a.hasChanges = true
+	return nil
+}
+
+// SetMagicBytes changes the 16-byte signature at the start of the file, usually
+// to MagicBytesMaster or MagicBytesHorizon. It is written with the file table.
+func (a *Archive) SetMagicBytes(magic []byte) error {
+	if a.wfile == nil {
+		return ErrReadOnly
+	}
+	if len(magic) != 16 {
+		return &ArchiveError{"magic bytes must be 16 bytes long"}
+	}
+
+	a.m.Lock()
+	defer a.m.Unlock()
+
+	if !bytes.Equal(magic, a.MagicBytes) {
+		a.MagicBytes = bytes.Clone(magic)
+		a.hasChanges = true
+	}
+	return nil
+}
+
+// dataEnd returns the end of the data of the file that ends last.
+func (a *Archive) dataEnd() uint64 {
+	var end uint64
+	for _, h := range a.entriesInSequence {
+		if e := h.EndOffset(); e > end {
+			end = e
+		}
+	}
+	return end
+}
+
+// fitsNarrow tells whether data or a file table can start at the given offset
+// in the narrow format, including the padding in front of a file table.
+func fitsNarrow(offset uint64) bool {
+	return offset+uint64(padding(offset)) <= math.MaxUint32
 }
 
 // AllFileNames returns an array of all file names within the GRF in the order
@@ -828,7 +965,7 @@ func (a *Archive) TotalUncompressedSize() int64 {
 	defer a.m.RUnlock()
 
 	var total int64
-	seenOffsets := make(map[uint32]bool)
+	seenOffsets := make(map[uint64]bool)
 	for _, h := range a.entriesInSequence {
 		if !h.Deleted {
 			if !seenOffsets[h.Offset] {
@@ -848,7 +985,7 @@ func (a *Archive) TotalCompressedSize() int64 {
 	defer a.m.RUnlock()
 
 	var total int64
-	seenOffsets := make(map[uint32]bool)
+	seenOffsets := make(map[uint64]bool)
 	for _, h := range a.entriesInSequence {
 		if !h.Deleted {
 			if !seenOffsets[h.Offset] {
@@ -1143,6 +1280,10 @@ func (a *Archive) finalizePut(name string, uncompressedSize uint32, flags uint8)
 	}
 	cs := uint32(realEnd - int64(a.insertOffset) - LogicalStartOffset)
 	pad := padding(cs)
+	if !a.IsWide() && !fitsNarrow(a.insertOffset+uint64(cs+pad)) {
+		// The data written is beyond the file table and gets truncated
+		return nil, ErrTooLargeForNarrow
+	}
 	if pad > 0 {
 		_, err = a.wfile.Write(make([]byte, pad))
 		if err != nil {
@@ -1183,7 +1324,7 @@ func (a *Archive) finalizePut(name string, uncompressedSize uint32, flags uint8)
 		header.Hash.SetZero()
 		header.StreamHash.SetZero()
 	}
-	a.insertOffset += header.AlignedLength
+	a.insertOffset += uint64(header.AlignedLength)
 	a.hasChanges = true
 	return header, nil
 }
@@ -1544,17 +1685,24 @@ func (a *Archive) RemoveAll(name string) error {
 
 // writeFileTableAndHeader at the insert point and advance the insert point
 // including a padding.
+//
+// The file table is always written behind the data, so the format (Version)
+// and the magic bytes can change here without moving any data.
 func (a *Archive) writeFileTableAndHeader(truncate bool) error {
+	if len(a.MagicBytes) != 16 {
+		return &ArchiveError{"magic bytes must be 16 bytes long"}
+	}
+	wide := a.IsWide()
+	if !wide && a.Version != VersionNarrow {
+		return &ArchiveError{"invalid version"}
+	}
+
 	if truncate {
 		// In truncate mode, we place the header behind the last file
-		var highestOffset, thisOffset uint32
-		for _, h := range a.entriesInSequence {
-			thisOffset = h.EndOffset()
-			if thisOffset > highestOffset {
-				highestOffset = thisOffset
-			}
-		}
-		a.insertOffset = highestOffset
+		a.insertOffset = a.dataEnd()
+	}
+	if !wide && !fitsNarrow(a.insertOffset) {
+		return ErrTooLargeForNarrow
 	}
 
 	_, err := a.wfile.Seek(int64(a.insertOffset)+LogicalStartOffset, io.SeekStart)
@@ -1570,8 +1718,12 @@ func (a *Archive) writeFileTableAndHeader(truncate bool) error {
 		a.insertOffset += padInsert
 	}
 	a.FileTableOffset = a.insertOffset
-	v := make([]byte, 16)
-	_, err = a.wfile.Write(v[:8]) // Writes zeroes
+	var fieldsSize uint32 = 8 // compressed and uncompressed size
+	if wide {
+		fieldsSize = 12 // preceded by a zero word
+	}
+	v := make([]byte, LogicalStartOffset)
+	_, err = a.wfile.Write(v[:fieldsSize]) // Writes zeroes
 	if err != nil {
 		return err
 	}
@@ -1588,7 +1740,7 @@ func (a *Archive) writeFileTableAndHeader(truncate bool) error {
 	}
 	var entrySize int64
 	for _, h := range a.entriesInSequence {
-		entrySize, err = h.WriteTo(w, e)
+		entrySize, err = h.WriteTo(w, e, wide)
 		if err != io.ErrUnexpectedEOF {
 			if err != nil {
 				return err
@@ -1605,7 +1757,7 @@ func (a *Archive) writeFileTableAndHeader(truncate bool) error {
 	if err != nil {
 		return err
 	}
-	a.FileTableCompressedSize = uint32(fileTableRealEnd - int64(a.insertOffset) - 54)
+	a.FileTableCompressedSize = uint32(fileTableRealEnd - int64(a.insertOffset) - LogicalStartOffset - int64(fieldsSize))
 	pad := padding(a.FileTableCompressedSize)
 	if pad > 0 {
 		_, err = a.wfile.Write(v[:pad])
@@ -1620,26 +1772,31 @@ func (a *Archive) writeFileTableAndHeader(truncate bool) error {
 		}
 	}
 
-	binary.LittleEndian.PutUint32(v, a.FileTableCompressedSize)
-	binary.LittleEndian.PutUint32(v[4:], a.FileTableSize)
-	_, err = a.wfile.WriteAt(v[:8], int64(a.FileTableOffset)+LogicalStartOffset)
+	binary.LittleEndian.PutUint32(v[fieldsSize-8:], a.FileTableCompressedSize)
+	binary.LittleEndian.PutUint32(v[fieldsSize-4:], a.FileTableSize)
+	_, err = a.wfile.WriteAt(v[:fieldsSize], int64(a.FileTableOffset)+LogicalStartOffset)
 	if err != nil {
 		return err
 	}
+	a.fileTableFieldsSize = fieldsSize
 
-	_, err = a.wfile.WriteAt(a.Key[:], 16)
+	// Write the whole header at once, so it never mixes old and new formats
+	copy(v, a.MagicBytes)
+	copy(v[16:], a.Key[:])
+	if wide {
+		binary.LittleEndian.PutUint64(v[30:], a.FileTableOffset)
+		binary.LittleEndian.PutUint32(v[38:], a.FilesCount)
+	} else {
+		binary.LittleEndian.PutUint32(v[30:], uint32(a.FileTableOffset))
+		binary.LittleEndian.PutUint32(v[34:], a.Seed)
+		binary.LittleEndian.PutUint32(v[38:], a.FilesCount+a.Seed+7)
+	}
+	binary.LittleEndian.PutUint32(v[42:], a.Version)
+	_, err = a.wfile.WriteAt(v, 0)
 	if err != nil {
 		return err
 	}
-	binary.LittleEndian.PutUint32(v, a.FileTableOffset)
-	binary.LittleEndian.PutUint32(v[4:], a.Seed)
-	binary.LittleEndian.PutUint32(v[8:], a.FilesCount+a.Seed+7)
-	binary.LittleEndian.PutUint32(v[12:], a.Version)
-	_, err = a.wfile.WriteAt(v, 30)
-	if err != nil {
-		return err
-	}
-	a.insertOffset += a.FileTableCompressedSize + 8 + pad
+	a.insertOffset += uint64(fieldsSize + a.FileTableCompressedSize + pad)
 	a.hasChanges = false
 	return nil
 }

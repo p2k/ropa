@@ -137,6 +137,7 @@ Input files can contain glob patterns. Folders are added recursively.`)
 	updateCP1252 := update.Bool("cp1252", false, "Use mangled filenames instead of Korean")
 	updateKeyFile := update.String("key", "", "Path to the encryption key file")
 	updateQuiet := update.Bool("quiet", false, "Don't show progress")
+	updateWide := update.Bool("wide", false, "Create the archive in the wide (0x300) format")
 
 	rename := flag.NewFlagSet("rename", flag.ExitOnError)
 	setSubcommandUsage(rename, `<grf file> <old name> <new name>...
@@ -177,6 +178,10 @@ Old names and new names should be given in pairs.`)
 	optimizeDefrag := optimize.Bool("defrag", false, "Defragmentation")
 	optimizeKeyFile := optimize.String("key", "", "Path to the encryption key file")
 	optimizeQuiet := optimize.Bool("quiet", false, "Don't show progress")
+	optimizeWide := optimize.Bool("wide", false, "Change to the wide (0x300) format")
+	optimizeNarrow := optimize.Bool("narrow", false, "Change to the narrow (0x200) format (implies -master)")
+	optimizeHorizon := optimize.Bool("horizon", false, "Use the \"Event Horizon\" signature")
+	optimizeMaster := optimize.Bool("master", false, "Use the \"Master of Magic\" signature")
 
 	recompress := flag.NewFlagSet("recompress", flag.ExitOnError)
 	setSubcommandUsage(recompress, "<grf file>")
@@ -185,6 +190,10 @@ Old names and new names should be given in pairs.`)
 	recompressNopipeline := recompress.Bool("nopipeline", false, "Does not use a pipeline for inserting files (saves memory)")
 	recompressKeyFile := recompress.String("key", "", "Path to the encryption key file")
 	recompressQuiet := recompress.Bool("quiet", false, "Don't show progress")
+	recompressWide := recompress.Bool("wide", false, "Write the wide (0x300) format (default: same as input)")
+	recompressNarrow := recompress.Bool("narrow", false, "Write the narrow (0x200) format (implies -master)")
+	recompressHorizon := recompress.Bool("horizon", false, "Use the \"Event Horizon\" signature (default: same as input)")
+	recompressMaster := recompress.Bool("master", false, "Use the \"Master of Magic\" signature (default: same as input)")
 
 	filebase := flag.NewFlagSet("filebase", flag.ExitOnError)
 	setSubcommandUsage(filebase, `<filebase file> [<input files...>]
@@ -212,6 +221,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 	setSubcommandUsage(assemble, "<grf file> <filebase file> <content dir>")
 	assembleKeyFile := assemble.String("key", "", "Path to the encryption key file")
 	assembleQuiet := assemble.Bool("quiet", false, "Don't show progress")
+	assembleWide := assemble.Bool("wide", false, "Create the archive in the wide (0x300) format")
 
 	serve := flag.NewFlagSet("serve", flag.ExitOnError)
 	setSubcommandUsage(serve, "<grf file>")
@@ -220,6 +230,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 	serveCP1252 := serve.Bool("cp1252", false, "Use mangled filenames instead of Korean")
 	serveKeyFile := serve.String("key", "", "Path to the encryption key file")
 	serveReadonly := serve.Bool("readonly", false, "Serve the archive read-only")
+	serveWide := serve.Bool("wide", false, "Create a missing archive in the wide (0x300) format")
 
 	if len(os.Args) < 2 {
 		fmt.Println("Error: missing subcommand")
@@ -278,11 +289,15 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 		}
 		args := update.Args()
 		if *updateDelete {
+			if *updateWide {
+				fmt.Println("Error: -wide only applies when creating an archive and cannot be combined with -delete")
+				os.Exit(1)
+			}
 			if !runDelete(args[0], args[1:], !*updateCP1252) {
 				os.Exit(1)
 			}
 		} else {
-			if !runUpdate(args[0], *updateKeyFile, args[1:], *updateCompress, !*updateNopipeline, !*updateCP1252, *updateQuiet) {
+			if !runUpdate(args[0], *updateKeyFile, args[1:], *updateCompress, !*updateNopipeline, !*updateCP1252, *updateWide, *updateQuiet) {
 				os.Exit(1)
 			}
 		}
@@ -399,7 +414,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 			optimize.Usage()
 			os.Exit(1)
 		}
-		if !runOptimize(optimize.Arg(0), *optimizeKeyFile, *optimizeDedup, *optimizeSort, *optimizeDefrag, *optimizeQuiet) {
+		if !runOptimize(optimize.Arg(0), *optimizeKeyFile, *optimizeDedup, *optimizeSort, *optimizeDefrag, formatOptions{*optimizeWide, *optimizeNarrow, *optimizeHorizon, *optimizeMaster}, *optimizeQuiet) {
 			os.Exit(1)
 		}
 	case "recompress":
@@ -416,7 +431,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 		if recompress.Arg(0) == tmpRecompressOutput {
 			tmpRecompressOutput = fmt.Sprintf("%s_recompress_.grf", filepath.Base(strings.TrimSuffix(recompress.Arg(0), path.Ext(recompress.Arg(0)))))
 		}
-		if !runRecompress(recompress.Arg(0), tmpRecompressOutput, *recompressKeyFile, *recompressLevel, !*recompressNopipeline, *recompressQuiet) {
+		if !runRecompress(recompress.Arg(0), tmpRecompressOutput, *recompressKeyFile, *recompressLevel, !*recompressNopipeline, formatOptions{*recompressWide, *recompressNarrow, *recompressHorizon, *recompressMaster}, *recompressQuiet) {
 			os.Exit(1)
 		}
 		if tmpRecompressOutput != *recompressOutput {
@@ -503,7 +518,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 			os.Exit(1)
 		}
 		args := assemble.Args()
-		if !runAssemble(args[0], args[1], args[2], *assembleKeyFile, *assembleQuiet) {
+		if !runAssemble(args[0], args[1], args[2], *assembleKeyFile, *assembleWide, *assembleQuiet) {
 			os.Exit(1)
 		}
 	case "serve":
@@ -514,7 +529,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 			os.Exit(1)
 		}
 		args := serve.Args()
-		if !runServe(args[0], *serveKeyFile, *servePort, *serveCompress, !*serveCP1252, *serveReadonly) {
+		if !runServe(args[0], *serveKeyFile, *servePort, *serveCompress, !*serveCP1252, *serveReadonly, *serveWide) {
 			os.Exit(1)
 		}
 	case "-v", "-version", "--version", "version":

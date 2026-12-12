@@ -31,7 +31,11 @@ import (
 	"github.com/schollz/progressbar/v3"
 )
 
-func runRecompress(inputFilePath, outputFilePath, keyFilePath string, level int, pipeline, quiet bool) bool {
+func runRecompress(inputFilePath, outputFilePath, keyFilePath string, level int, pipeline bool, format formatOptions, quiet bool) bool {
+	if !format.valid() {
+		return false
+	}
+
 	srcGrf, err := grf.Open(inputFilePath, true, true)
 	if err != nil {
 		fmt.Println("Error while opening GRF file:", err)
@@ -49,6 +53,22 @@ func runRecompress(inputFilePath, outputFilePath, keyFilePath string, level int,
 		return false
 	}
 	defer dstGrf.Close()
+
+	// Keep the source's format and signature unless asked to change them
+	err = dstGrf.SetWide(srcGrf.IsWide())
+	if err == nil {
+		err = dstGrf.SetMagicBytes(srcGrf.MagicBytes)
+	}
+	if err == nil {
+		err = format.apply(dstGrf)
+	}
+	if err != nil {
+		printFormatError(err)
+		return false
+	}
+	if format.changes() {
+		fmt.Println("Format:", describeFormat(dstGrf))
+	}
 
 	if !loadSetEncryptionKeyWithFile(keyFilePath, true, dstGrf) {
 		return false

@@ -48,7 +48,7 @@ import "slices"
 //
 // Must be called with the write lock held (or before the archive is shared).
 func (a *Archive) rebuildLinks() {
-	canonical := make(map[uint32]*FileHeader, len(a.entriesInSequence))
+	canonical := make(map[uint64]*FileHeader, len(a.entriesInSequence))
 	a.linkGroups = nil
 	for _, h := range a.entriesInSequence {
 		if h.Deleted {
@@ -63,7 +63,7 @@ func (a *Archive) rebuildLinks() {
 		}
 		h.Linkname = e.Name
 		if a.linkGroups == nil {
-			a.linkGroups = make(map[uint32][]*FileHeader)
+			a.linkGroups = make(map[uint64][]*FileHeader)
 		}
 		g := a.linkGroups[h.Offset]
 		if g == nil {
@@ -110,7 +110,7 @@ func (a *Archive) leaveLinkGroup(h *FileHeader) {
 // deleted, and the caller is responsible for copying target's offset.
 func (a *Archive) joinLinkGroup(link, target *FileHeader) {
 	if a.linkGroups == nil {
-		a.linkGroups = make(map[uint32][]*FileHeader)
+		a.linkGroups = make(map[uint64][]*FileHeader)
 	}
 	g := a.linkGroups[target.Offset]
 	if g == nil {

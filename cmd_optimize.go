@@ -31,7 +31,11 @@ import (
 	"github.com/schollz/progressbar/v3"
 )
 
-func runOptimize(grfFilePath, keyFilePath string, dedup, sort, defrag, quiet bool) bool {
+func runOptimize(grfFilePath, keyFilePath string, dedup, sort, defrag bool, format formatOptions, quiet bool) bool {
+	if !format.valid() {
+		return false
+	}
+
 	ar, err := grf.Open(grfFilePath, false, true)
 	if err != nil {
 		fmt.Println("Error while opening GRF file:", err)
@@ -43,9 +47,18 @@ func runOptimize(grfFilePath, keyFilePath string, dedup, sort, defrag, quiet boo
 		return false
 	}
 
-	if !dedup && !sort && !defrag {
+	if !dedup && !sort && !defrag && !format.changes() {
 		fmt.Println("Nothing to do.")
 		return true
+	}
+
+	if format.changes() {
+		// Takes effect when the file table is written; the data stays in place
+		if err := format.apply(ar); err != nil {
+			printFormatError(err)
+			return false
+		}
+		fmt.Println("Format:", describeFormat(ar))
 	}
 
 	var bar *progressbar.ProgressBar

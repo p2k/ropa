@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Support for the wide GRF format (version 0x300) used by newer clients, which has 64-bit offsets, and for the `Event Horizon` signature. Both are read automatically, and an archive's signature is kept when it is changed.
+- `-wide` for `update`, `assemble` and `serve` creates new archives in the wide format.
+- `-wide`, `-narrow`, `-horizon` and `-master` for `optimize` (in place) and `recompress` change an archive's format and signature.
+
+### Changed
+
+- `grf` package: offsets are 64 bits wide (`FileHeader.Offset`, `Archive.FileTableOffset`, `EndOffset`), `OpenIO` takes the file size as `int64`, and `FileHeader.WriteTo` and `ReadFrom` take a parameter for the wide format. New: `CreateWide`, `IsWide`, `SetWide`, `SetMagicBytes`, `Archive.MagicBytes`, `MagicBytesMaster`, `MagicBytesHorizon` and `ErrTooLargeForNarrow`.
+- Archive files larger than 4 GiB can be opened (their data must still start below 4 GiB in the narrow format).
+
+### Fixed
+
+- `optimize -defrag` overwrote a file that was already in the right place but lacked the usual 8-byte padding, as in archives written by other tools (including the official 0x300 ones).
+- Writing more than 4 GiB of data to a narrow archive now fails with an error instead of producing a broken archive.
+
 ## [1.0.2] - 2026-11-05
 
 If you wrote to encrypted archives with an earlier version: files added by `update` or `recompress` without `-nopipeline` were stored unencrypted but are still readable; run `ropa encrypt` on the archive to encrypt them. Files written with `-key` by `-nopipeline` or `serve`, and Zopfli-compressed files written with `-nopipeline`, are damaged and need to be added again.

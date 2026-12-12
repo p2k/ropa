@@ -50,7 +50,7 @@ func unquoteIfNeeded(q string) string {
 
 // runAssemble creates a GRF from the grf_contents section of a filebase,
 // copying the stored blobs without recompressing them.
-func runAssemble(grfFilePath, filebasePath, contentDirPath, keyFilePath string, quiet bool) bool {
+func runAssemble(grfFilePath, filebasePath, contentDirPath, keyFilePath string, wide, quiet bool) bool {
 	fb, err := os.Open(filebasePath)
 	if err != nil {
 		fmt.Println("Error while opening filebase:", err)
@@ -79,7 +79,11 @@ func runAssemble(grfFilePath, filebasePath, contentDirPath, keyFilePath string, 
 			contentSizeMap[fi.Name()] = fi.Size()
 		}
 	}
-	ar, err := grf.Create(grfFilePath, true)
+	create := grf.Create
+	if wide {
+		create = grf.CreateWide
+	}
+	ar, err := create(grfFilePath, true)
 	if err != nil {
 		fmt.Println("Error while creating grf file:", err)
 		return false

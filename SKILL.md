@@ -5,7 +5,7 @@ description: Use the ROPA CLI to inspect, extract, build, modify, verify, optimi
 
 # ROPA: GRF archive toolkit
 
-ROPA is a single Go binary (`ropa`) for Ragnarok Online GRF archives (version 0x200 only). The source is a flat `main` package (`main.go` plus `cmd_*.go`, one file per subcommand), with the format library in `grf/` and a cgo Zopfli wrapper in `zopfli/`.
+ROPA is a single Go binary (`ropa`) for Ragnarok Online GRF archives: the classic narrow version 0x200 and the newer wide version 0x300 (64-bit offsets). The source is a flat `main` package (`main.go` plus `cmd_*.go`, one file per subcommand), with the format library in `grf/` and a cgo Zopfli wrapper in `zopfli/`.
 
 ## Build
 
@@ -43,6 +43,7 @@ Releases are created by `.github/workflows/release.yml` when a `vX.Y.Z` tag is p
 | Repair | `ropa checksum -fix a.grf` | Opens read-write: truncated entries are rewritten with the readable part, unreadable entries are **deleted**. |
 | Verify | `ropa verify [-checksum F] a.grf` | Defaults to `./<basename>.b3c`. Prints `Verify ok.` or a list of failed files; missing or extra files count as failed. Exits 1 on failure. |
 | Optimize | `ropa optimize -dedup -sort -defrag a.grf` | With no flag it does nothing. Defrag is in place and safe to interrupt. |
+| Change format | `ropa optimize [-wide\|-narrow] [-horizon\|-master] a.grf` | In place; only the file table is rewritten. `-narrow` implies `-master` (`-narrow -horizon` is an error) and fails beyond 4 GiB. Combines with the other optimize flags. |
 | Recompress | `ropa recompress [-level 15] [-output b.grf] a.grf` | Without `-output` it writes `./<name>_recompress_.grf` and renames it over the input. |
 | Encrypt/decrypt | `ropa encrypt -key K a.grf` / `ropa decrypt -key K a.grf` | Works in place. Adds or removes the `__encryption.info` marker (a CRC32 of the key); a wrong key is rejected. |
 | WebDAV | `ropa serve [-port 8080] [-readonly] a.grf` | Binds to 127.0.0.1 only and blocks until Ctrl-C or `GET /close!`. Run it in the background and stop it via `/close!` so the archive is finalized. |
@@ -110,6 +111,8 @@ grf_contents:
 
 ## Things to keep in mind
 
+- Formats: version 0x200 (narrow, 32-bit offsets, max 4 GiB, the default) or 0x300 (wide, 64-bit offsets). The signature (`Master of Magic` or `Event Horizon` plus two arbitrary bytes) is independent of the version and is preserved. `-wide` on `update`, `assemble` and `serve` only affects newly created archives (`Event Horizon` signature) and is an error on an existing narrow archive; convert with `optimize -wide`. `recompress` keeps the input's format unless given `-wide`/`-narrow`/`-horizon`/`-master`.
+
 - `checksum` and `verify` resolve the default checksum file name from the GRF's base name in the **current directory**, not next to the GRF.
 - `optimize`, `recompress`, `encrypt` and `decrypt` always use Korean names and have no `-cp1252` flag.
 - Destructive operations (`checksum -fix`, `contentcheck`, `assemble`, `recompress` without `-output`, `update -delete`, `encrypt`/`decrypt`) modify or replace files in place. Copy the GRF first if the original matters.
@@ -136,6 +139,7 @@ Expected output: `data/t/a.txt` and `data/t/b.txt -> data/t/a.txt`. Then confirm
 
 - Import path: `github.com/p2k/ropa/grf` (needs cgo, since it uses the Zopfli wrapper).
 - `grf.Open(path, readonly, koreanFilenames)` and `grf.Create(...)` return an `*Archive`. Always call `Close()`: that is when the file table is written.
+- `grf.CreateWide` creates a wide archive. `IsWide`, `SetWide` and `SetMagicBytes` inspect or change the format of an open archive; the change is written with the file table. `MagicBytesMaster` and `MagicBytesHorizon` are the two signatures. Offsets (`FileHeader.Offset`, `Archive.FileTableOffset`) are `uint64`; a narrow archive refuses data beyond 4 GiB with `ErrTooLargeForNarrow`.
 - `Archive` implements `fs.FS`, `ReadDirFS`, `StatFS` and `GlobFS`. `Put`/`PutBytes` compress; `RawPut` stores pre-compressed zlib; `Link`/`LinkHeader` create links, which are entries that share an offset. Links are copy-on-write: writing to one member gives only that entry new data. The archive keeps `Linkname` up to date (see `grf/links.go`); don't set it yourself.
 - `NewPipeline(ar, workers, level)` compresses in parallel. Don't touch the archive until `Wait()` returns.
 - `Dedup`, `Sort`, `Defragment`, `HashAll`, `VerifyAll` and `SetGRFEditorEncryptionKey`/`EnsureEncryptionStatus` back the matching subcommands.

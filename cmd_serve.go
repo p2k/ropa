@@ -114,16 +114,10 @@ func logServeRequest(handler http.Handler) http.Handler {
 
 // WebDAV via HTTP server
 
-func runServe(grfFilePath, keyFilePath string, port, compress int, koreanFilenames, readOnly bool) bool {
-	ar, err := grf.Open(grfFilePath, readOnly, koreanFilenames)
-	if err != nil {
-		if !readOnly && os.IsNotExist(err) {
-			ar, err = grf.Create(grfFilePath, koreanFilenames)
-		}
-		if err != nil {
-			fmt.Println("Error while opening GRF file:", err)
-			return false
-		}
+func runServe(grfFilePath, keyFilePath string, port, compress int, koreanFilenames, readOnly, wide bool) bool {
+	ar := openOrCreate(grfFilePath, readOnly, koreanFilenames, wide)
+	if ar == nil {
+		return false
 	}
 	defer ar.Close()
 

@@ -9,7 +9,7 @@ It is written in Go, uses Zopfli for maximum compression, and treats Korean file
 Features
 --------
 
-- **Full read/write support** for GRF version 0x200 (`Master of Magic` header). Archives are modified in place: new data is appended and the file table is rewritten when you're done. Use `optimize -defrag` to reclaim the space left by replaced files.
+- **Full read/write support** for GRF version 0x200 and the newer *wide* version 0x300 with 64-bit offsets, with either the `Master of Magic` or the `Event Horizon` header (see [GRF formats](#grf-formats)). Archives are modified in place: new data is appended and the file table is rewritten when you're done. Use `optimize -defrag` to reclaim the space left by replaced files.
 - **Reads every common compression variant**: zlib, uncompressed entries, LZMA (as written by LessGRF / GRFCrush) and the legacy DES/mixcrypt encrypted entries.
 - **GRF Editor compatible encryption**: encrypt and decrypt archives with a GRF Editor key file.
 - **Fast parallel compression** using all CPU cores, with zlib levels 0–9 or Zopfli (levels above 9).
@@ -97,10 +97,10 @@ When extracting, linked files are not duplicated on disk. They are recorded in a
 
 | Command | What it does |
 | --- | --- |
-| `update <grf> <inputs...>` | Adds or replaces files and creates the GRF if it doesn't exist yet. Folders are added recursively. |
+| `update <grf> <inputs...>` | Adds or replaces files and creates the GRF if it doesn't exist yet (`-wide` creates it in the wide format). Folders are added recursively. |
 | `update -delete <grf> <patterns...>` | Deletes the matching files from the archive. |
 | `rename <grf> <old> <new> [<old> <new>...]` | Renames files inside the archive. |
-| `recompress [-level n] [-output out.grf] <grf>` | Rewrites the whole archive with a new compression level (default 15, i.e. Zopfli). Without `-output`, the input is replaced. |
+| `recompress [-level n] [-output out.grf] <grf>` | Rewrites the whole archive with a new compression level (default 15, i.e. Zopfli). Without `-output`, the input is replaced. The output keeps the input's format unless you pass the [format options](#grf-formats). |
 
 **Paths inside the GRF are the paths you pass, relative to the current directory.** To pack an extracted client, `cd` into the folder that contains `data/` and run `ropa update ../my.grf data`. If that folder contains a `SYMLINKS` file, its links are recreated as well.
 
@@ -122,6 +122,7 @@ When extracting, linked files are not duplicated on disk. They are recorded in a
 - `-dedup` links files with identical content to a single copy of the data.
 - `-sort` orders the file table alphabetically.
 - `-defrag` rewrites the data in order and reclaims the space left by deleted or replaced files. This runs in place, and Ctrl-C leaves a valid archive behind.
+- `-wide`, `-narrow`, `-horizon` and `-master` change the [format](#grf-formats).
 
 ### Encryption
 
@@ -162,7 +163,7 @@ ropa assemble rebuilt.grf client.filebase.yml.gz store
 - `-whiteout file` marks the listed paths as deleted (they get an all-zero hash), and `-grfname` records a GRF name override.
 - Without `-content`, only the manifest is written and no blobs are stored.
 - A `.gz` suffix on the manifest name compresses it.
-- `assemble` builds a GRF from the `grf_contents` section by copying the pre-compressed blobs directly, so nothing is compressed again. It always creates the output file from scratch.
+- `assemble` builds a GRF from the `grf_contents` section by copying the pre-compressed blobs directly, so nothing is compressed again. It always creates the output file from scratch, in the wide format with `-wide`.
 - `ropa contentcheck <content dir>` re-hashes every blob and **deletes** any blob whose content doesn't match its name.
 
 ### Other utilities
@@ -174,6 +175,24 @@ Korean file names
 -----------------
 
 GRF files store names in EUC-KR. Many older tools decode them as Windows-1252, which turns them into the familiar mojibake such as `À¯ÀúÀÎÅÍÆäÀÌ½º`. ROPA shows and expects the real Korean names by default. Pass `-cp1252` to list, extract or add files using the mangled names instead, for example to stay compatible with existing folders or patch lists.
+
+GRF formats
+-----------
+
+ROPA reads and writes both versions of the GRF format:
+
+- **Narrow (0x200)**, the classic format. Its 32-bit offsets limit an archive to 4 GiB. New archives use it by default.
+- **Wide (0x300)**, used by newer clients. Offsets are 64 bits wide, so there is no practical size limit, but older tools and clients can't read it.
+
+Independently of the version, a GRF starts with one of two signatures: `Master of Magic`, or `Event Horizon` followed by two bytes that vary between files. ROPA keeps the signature an archive already has.
+
+- `update -wide`, `assemble -wide` and `serve -wide` create new archives in the wide format with the `Event Horizon` signature. On an existing archive, `-wide` only checks that it is already wide; it never converts.
+- `optimize` converts an archive in place: `-wide` or `-narrow` change the version, `-horizon` or `-master` change the signature. Only the file table is rewritten; the data stays where it is. `-narrow` always uses `Master of Magic` and fails if the archive's data goes beyond 4 GiB.
+- `recompress` takes the same four options. Without them, the output keeps the input's version and signature.
+
+```bash
+ropa optimize -wide -horizon data.grf
+```
 
 Releasing
 ---------
