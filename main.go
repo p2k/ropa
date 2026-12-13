@@ -84,6 +84,7 @@ func printUsage() {
 	fmt.Fprintf(flag.CommandLine.Output(), `Usage: %s <command> [<args>]
 
    list         List files in a GRF file
+   inspect      Compare file contents with their extensions
    extract      Extract a GRF file
    update       Update a GRF file
    rename       Rename files inside a GRF file
@@ -115,8 +116,16 @@ func setSubcommandUsage(subcommand *flag.FlagSet, argsText string) {
 
 func main() {
 	list := flag.NewFlagSet("list", flag.ExitOnError)
+	listLong := list.Bool("l", false, "Show each file's flags, offset, compressed size and size")
 	listCP1252 := list.Bool("cp1252", false, "Use mangled filenames instead of Korean")
 	setSubcommandUsage(list, "<grf file>")
+
+	inspect := flag.NewFlagSet("inspect", flag.ExitOnError)
+	setSubcommandUsage(inspect, `<grf file> [<files...>]
+Files can contain glob patterns. Folders are inspected recursively.`)
+	inspectProblems := inspect.Bool("problems", false, "Only show mismatches, unknown extensions and unreadable files")
+	inspectCP1252 := inspect.Bool("cp1252", false, "Use mangled filenames instead of Korean")
+	inspectKeyFile := inspect.String("key", "", "Path to the encryption key file")
 
 	extract := flag.NewFlagSet("extract", flag.ExitOnError)
 	setSubcommandUsage(extract, `<grf file> [<output files...>]
@@ -246,20 +255,19 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 			list.Usage()
 			os.Exit(1)
 		}
-		ar, err := grf.Open(list.Arg(0), true, !*listCP1252)
-		if err != nil {
-			fmt.Println("Error while opening GRF file:", err)
+		if !runList(list.Arg(0), *listLong, !*listCP1252) {
 			os.Exit(1)
 		}
-		for _, path := range ar.AllFileNames() {
-			h := ar.Head(path)
-			if h != nil && h.Linkname != "" {
-				fmt.Println(path, "->", h.Linkname)
-			} else {
-				fmt.Println(path)
-			}
+	case "inspect":
+		inspect.Parse(os.Args[2:])
+		if inspect.NArg() < 1 {
+			fmt.Println("Error: missing path to GRF file")
+			inspect.Usage()
+			os.Exit(1)
 		}
-		ar.Close()
+		if !runInspect(inspect.Arg(0), *inspectKeyFile, inspect.Args()[1:], *inspectProblems, !*inspectCP1252) {
+			os.Exit(1)
+		}
 	case "extract":
 		extract.Parse(os.Args[2:])
 		if extract.NArg() < 1 {

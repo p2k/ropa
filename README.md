@@ -2,7 +2,7 @@
 ROPA
 ====
 
-ROPA (Ragnarök Online Package Application) is a command-line toolkit for working with **GRF archives**, the container format used by the Ragnarök Online client. It can list, extract, create, update, verify, optimize, recompress, encrypt and serve GRF files, and it can turn client data into a content-addressed *filebase* for distribution.
+ROPA (Ragnarök Online Package Application) is a command-line toolkit for working with **GRF archives**, the container format used by the Ragnarök Online client. It can list, inspect, extract, create, update, verify, optimize, recompress, encrypt and serve GRF files, and it can turn client data into a content-addressed *filebase* for distribution.
 
 It is written in Go, uses Zopfli for maximum compression, and treats Korean file names properly (EUC-KR) instead of showing them as Windows-1252 garbage.
 
@@ -88,8 +88,13 @@ Commands
 
 | Command | What it does |
 | --- | --- |
-| `list <grf>` | Prints every file in the archive. Linked (deduplicated) files are shown as `name -> target`. |
+| `list [-l] <grf>` | Prints every file in the archive. Linked (deduplicated) files are shown as `name -> target`. `-l` adds columns for each file's flags, offset, compressed size and size, see below. |
+| `inspect [-problems] <grf> [patterns...]` | Detects what each file really contains from its first bytes, like the Unix `file` command, and compares that with what its extension suggests. See below. |
 | `extract [-output dir] <grf> [patterns...]` | Extracts everything, or only the files matching the glob patterns (folders are extracted recursively). `-raw` writes the compressed streams as they are, and `-ignore` skips files that fail to extract instead of stopping. |
+
+`list -l` shows the flags in the style of `ls -l`, one character per bit with the lowest bit first: `f` for a regular file, `m` for mixcrypt and `d` for DES encryption (both obsolete). Bits without a known meaning appear as their number (`3` to `7`). Entries without `f` are stored uncompressed, so their compressed size equals their size; official archives use this for some PNG files. The offset is the stored one, counted from the end of the 46-byte header, and all sizes are in bytes.
+
+`inspect` prints one line per file with a status, what the extension suggests, what was detected and the name, followed by a summary. The status is `ok`, `mismatch`, `unknown` (the extension is not one that belongs in a client GRF) or `error` (the file can't be read, for example because it's encrypted and no `-key` was given; the error follows the name). `-problems` hides the files that are `ok`. The expected extensions are those of the official client data: act, bik, bmp, bson, csv, ezv, gat, gif, gnd, gr2, imf, jpg, lua, lub, mp3, pal, png, rsm, rsm2, rsw, rsx, scp, spr, str, tga, txt, wav and xml. Editor leftovers such as `Thumbs.db`, `.sfk` peak files or `.psd` sources count as unknown. The tests only look at the beginning of each file, so use `verify` to find damaged data.
 
 When extracting, linked files are not duplicated on disk. They are recorded in a `SYMLINKS` file in the output folder instead, one `name -> target` line per link.
 

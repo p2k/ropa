@@ -34,7 +34,8 @@ Releases are created by `.github/workflows/release.yml` when a `vX.Y.Z` tag is p
 
 | Task | Command | Notes |
 | --- | --- | --- |
-| List files | `ropa list a.grf` | Prints one name per line. Deduplicated entries print as `name -> target`. |
+| List files | `ropa list [-l] a.grf` | Prints one name per line. Deduplicated entries print as `name -> target`. `-l` prefixes flags (`f`/`m`/`d` per bit, lowest first, unknown bits as digits, `-` if unset), offset, compressed size and size. |
+| Check file types | `ropa inspect [-problems] [-key F] a.grf [glob...]` | Columns: status (`ok`, `mismatch`, `unknown` extension, `error`), type suggested by the extension, detected type, name; then a summary line. `-problems` hides `ok` files. Only the first 512 bytes are examined. |
 | Extract | `ropa extract -output DIR a.grf [glob...]` | Links are written to `DIR/SYMLINKS` instead of being duplicated. `-raw` dumps compressed streams; `-ignore` continues past bad entries. |
 | Add/replace files | `ropa update a.grf PATH...` | Creates the GRF if it is missing. **GRF paths are the paths as given, relative to the current directory.** Reads `./SYMLINKS` for links. `-compress N` defaults to 9. |
 | Delete files | `ropa update -delete a.grf GLOB...` | The globs match paths inside the GRF. |
