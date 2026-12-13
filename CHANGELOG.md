@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `list -l` shows each file's flags, offset, compressed size and size in aligned columns.
+- `inspect` detects what each file contains and compares it with what its extension suggests, to find misnamed or unreadable files in large archives.
+
 ## [1.1.0] - 2026-12-12
 
 The `grf` package has incompatible API changes, listed under Changed. The command-line interface and existing archives are unaffected.
