@@ -24,7 +24,7 @@ package grf
 import (
 	"bytes"
 	"compress/zlib"
-	"github.com/p2k/ropa/zopfli"
+	"github.com/p2k/ropa/v2/zopfli"
 	"hash"
 	"io"
 

@@ -2,14 +2,23 @@
 
 All notable changes to this project are documented in this file.
 
-The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version applies to the command-line interface and to the file formats described in [FILEBASE.md](FILEBASE.md).
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). The version applies to the command-line interface, to the file formats described in [FILEBASE.md](FILEBASE.md) and, from 2.0.0 on, to the API of the `grf` package.
 
 ## [Unreleased]
+
+## [2.0.0] - 2026-12-14
+
+The command-line interface stays compatible and existing archives are unaffected. Programs using the `grf` package need to import `github.com/p2k/ropa/v2/grf` and pass options to `Open`, `OpenIO` and `Create`, as listed under Changed.
 
 ### Added
 
 - `list -l` shows each file's flags, offset, compressed size and size in aligned columns.
 - `inspect` detects what each file contains and compares it with what its extension suggests, to find misnamed or unreadable files in large archives.
+
+### Changed
+
+- The module path is now `github.com/p2k/ropa/v2`, as Go requires for a new major version. Install with `go install github.com/p2k/ropa/v2@latest` and import `github.com/p2k/ropa/v2/grf`.
+- `grf` package: `Open`, `OpenIO` and `Create` take functional options instead of boolean parameters: `Writable`, `KoreanFilenames`, `Wide` and `MagicBytes`. `Open` is read-only unless `Writable(true)` is given, and names are Korean unless `KoreanFilenames(false)` is given. `CreateWide(name)` is replaced by `Create(name, grf.Wide(true))`.
 
 ## [1.1.0] - 2026-12-12
 
@@ -84,7 +93,8 @@ First tagged release.
 - Read errors in filebases, checksum, whiteout, integrity and `SYMLINKS` files were silently ignored, so a truncated file could be processed as if it were complete.
 - Hex hashes of the wrong length were partially accepted.
 
-[Unreleased]: https://github.com/p2k/ropa/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/p2k/ropa/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/p2k/ropa/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/p2k/ropa/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/p2k/ropa/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/p2k/ropa/compare/v1.0.0...v1.0.1

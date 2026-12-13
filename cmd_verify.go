@@ -25,7 +25,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"os"
 	"os/signal"
 	"strings"
@@ -37,7 +37,7 @@ import (
 func runVerify(grfFilePath, checksumFilePath, keyFilePath string, streamHash, koreanFilenames, quiet bool) bool {
 	start := time.Now()
 
-	ar, err := grf.Open(grfFilePath, true, koreanFilenames)
+	ar, err := grf.Open(grfFilePath, grf.KoreanFilenames(koreanFilenames))
 	if err != nil {
 		fmt.Println("Error while opening GRF file:", err)
 		return false

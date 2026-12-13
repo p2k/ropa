@@ -23,7 +23,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"os"
 	"os/signal"
 	"runtime"
@@ -36,7 +36,7 @@ func runRecompress(inputFilePath, outputFilePath, keyFilePath string, level int,
 		return false
 	}
 
-	srcGrf, err := grf.Open(inputFilePath, true, true)
+	srcGrf, err := grf.Open(inputFilePath)
 	if err != nil {
 		fmt.Println("Error while opening GRF file:", err)
 		return false
@@ -47,7 +47,7 @@ func runRecompress(inputFilePath, outputFilePath, keyFilePath string, level int,
 		return false
 	}
 
-	dstGrf, err := grf.Create(outputFilePath, true)
+	dstGrf, err := grf.Create(outputFilePath)
 	if err != nil {
 		fmt.Println("Error while creating GRF file:", err)
 		return false

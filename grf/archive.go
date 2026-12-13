@@ -31,7 +31,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/p2k/ropa/zopfli"
+	"github.com/p2k/ropa/v2/zopfli"
 	"hash"
 	"io"
 	"io/fs"
@@ -605,24 +605,26 @@ type Archive struct {
 	grfEditorKey []byte
 }
 
-// Create creates and opens a new GRF file at the given path.
+// Create creates and opens a new GRF file at the given path, replacing any
+// existing file.
 //
-// The archive uses the classic narrow (0x200) format with MagicBytesMaster.
-// The second parameter controls whether you want to use Korean filenames or
-// (mangled) filenames using the Windows-1252 codepage.
-func Create(name string, koreanFilenames bool) (*Archive, error) {
-	return create(name, koreanFilenames, VersionNarrow, MagicBytesMaster)
-}
+// By default the archive uses the narrow (0x200) format with
+// MagicBytesMaster and Korean filenames; see Wide, MagicBytes and
+// KoreanFilenames for the options that change this. The returned archive is
+// always writable.
+func Create(name string, opts ...Option) (*Archive, error) {
+	o := newOptions(opts)
+	version, magic := uint32(VersionNarrow), MagicBytesMaster
+	if o.wide {
+		version, magic = VersionWide, MagicBytesHorizon
+	}
+	if o.magicBytes != nil {
+		if len(o.magicBytes) != 16 {
+			return nil, &ArchiveError{"magic bytes must be 16 bytes long"}
+		}
+		magic = o.magicBytes
+	}
 
-// CreateWide creates and opens a new GRF file at the given path using the
-// wide (0x300) format with MagicBytesHorizon.
-//
-// See Create for the second parameter.
-func CreateWide(name string, koreanFilenames bool) (*Archive, error) {
-	return create(name, koreanFilenames, VersionWide, MagicBytesHorizon)
-}
-
-func create(name string, koreanFilenames bool, version uint32, magic []byte) (*Archive, error) {
 	name, err := filepath.Abs(name)
 	if err != nil {
 		return nil, err
@@ -638,7 +640,7 @@ func create(name string, koreanFilenames bool, version uint32, magic []byte) (*A
 	}
 	a := &Archive{
 		Name:            name,
-		KoreanFilenames: koreanFilenames,
+		KoreanFilenames: o.koreanFilenames,
 		MagicBytes:      bytes.Clone(magic),
 		Version:         version,
 		wfile:           file,
@@ -702,11 +704,12 @@ func (a *Archive) deleteFolderEntry(name string) {
 
 // Open opens an existing GRF file at the given path.
 //
-// The file's internal headers are read and it's put in a state, where new
-// data can be written or existing data can be read. If readonly is true, all
-// modifying methods will fail. The last parameter controls whether you want to
-// use Korean filenames or (mangled) filenames using the Windows-1252 codepage.
-func Open(name string, readonly, koreanFilenames bool) (*Archive, error) {
+// The file's internal headers are read and it's put in a state, where existing
+// data can be read and, if the Writable option is given, new data can be
+// written. Without it, all modifying methods fail with ErrReadOnly. Names use
+// Korean unless KoreanFilenames(false) is given.
+func Open(name string, opts ...Option) (*Archive, error) {
+	o := newOptions(opts)
 	name, err := filepath.Abs(name)
 	if err != nil {
 		return nil, err
@@ -715,22 +718,22 @@ func Open(name string, readonly, koreanFilenames bool) (*Archive, error) {
 	if err != nil {
 		return nil, err
 	}
-	flag := os.O_RDWR
-	if readonly {
-		flag = os.O_RDONLY
+	flag := os.O_RDONLY
+	if o.writable {
+		flag = os.O_RDWR
 	}
 	file, err := os.OpenFile(name, flag, 0666)
 	if err != nil {
 		return nil, err
 	}
 
-	ar, err := OpenIO(file, fi.Size(), koreanFilenames)
+	ar, err := OpenIO(file, fi.Size(), opts...)
 	if err != nil {
 		return nil, err
 	}
 
 	ar.Name = name
-	if !readonly {
+	if o.writable {
 		ar.IsReadonly = false
 		ar.wfile = file
 	}
@@ -742,9 +745,12 @@ func Open(name string, readonly, koreanFilenames bool) (*Archive, error) {
 //
 // Both the narrow (0x200) and the wide (0x300) format are supported, with
 // either MagicBytesMaster or MagicBytesHorizon. Archives opened like this are
-// inherently read only. Close will be called on the given interface when the
+// inherently read only, so the Writable option has no effect; KoreanFilenames
+// works as with Open. Close will be called on the given interface when the
 // archive is closed.
-func OpenIO(file io.ReadSeekCloser, fileSize int64, koreanFilenames bool) (*Archive, error) {
+func OpenIO(file io.ReadSeekCloser, fileSize int64, opts ...Option) (*Archive, error) {
+	o := newOptions(opts)
+
 	// Auto-close on failure
 	success := false
 	defer func() {
@@ -766,7 +772,7 @@ func OpenIO(file io.ReadSeekCloser, fileSize int64, koreanFilenames bool) (*Arch
 		return nil, &ArchiveError{"invalid file header"}
 	}
 	a := &Archive{
-		KoreanFilenames: koreanFilenames,
+		KoreanFilenames: o.koreanFilenames,
 		IsReadonly:      true,
 		MagicBytes:      bytes.Clone(v[:16]),
 		entriesByName:   make(map[string]*FileHeader),
@@ -797,7 +803,7 @@ func OpenIO(file io.ReadSeekCloser, fileSize int64, koreanFilenames bool) (*Arch
 
 	// Read file table
 	var d = SaneFileNameDecoder
-	if !koreanFilenames {
+	if !o.koreanFilenames {
 		d = InsaneFileNameDecoder
 	}
 	_, err = file.Seek(int64(tableStart), io.SeekStart)

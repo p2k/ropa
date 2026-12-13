@@ -26,7 +26,7 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"io"
 	"os"
 	"os/signal"
@@ -79,11 +79,7 @@ func runAssemble(grfFilePath, filebasePath, contentDirPath, keyFilePath string, 
 			contentSizeMap[fi.Name()] = fi.Size()
 		}
 	}
-	create := grf.Create
-	if wide {
-		create = grf.CreateWide
-	}
-	ar, err := create(grfFilePath, true)
+	ar, err := grf.Create(grfFilePath, grf.Wide(wide))
 	if err != nil {
 		fmt.Println("Error while creating grf file:", err)
 		return false

@@ -24,7 +24,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"log"
 	"net"
 	"net/http"

@@ -25,7 +25,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"io"
 	"os"
 	"os/signal"
@@ -34,7 +34,7 @@ import (
 )
 
 func runChecksum(grfFilePath, checksumFilePath, keyFilePath string, streamHash, tryFix, koreanFilenames, quiet bool) bool {
-	ar, err := grf.Open(grfFilePath, !tryFix, koreanFilenames)
+	ar, err := grf.Open(grfFilePath, grf.Writable(tryFix), grf.KoreanFilenames(koreanFilenames))
 	if err != nil {
 		fmt.Println("Error while opening GRF file:", err)
 		return false

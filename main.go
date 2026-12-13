@@ -24,7 +24,7 @@ package main
 import (
 	"flag"
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"os"
 	"path"
 	"path/filepath"
@@ -37,7 +37,7 @@ var version = "dev"
 
 // versionString returns the version. Without a version set at build time,
 // it uses the module version recorded by the Go toolchain (e.g. after
-// "go install github.com/p2k/ropa@vX.Y.Z") or, failing that, the VCS revision.
+// "go install github.com/p2k/ropa/v2@vX.Y.Z") or, failing that, the VCS revision.
 func versionString() string {
 	if version != "dev" {
 		return version
@@ -327,7 +327,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 			os.Exit(1)
 		}
 		args := rename.Args()
-		ar, err := grf.Open(args[0], false, !*renameCP1252)
+		ar, err := grf.Open(args[0], grf.Writable(true), grf.KoreanFilenames(!*renameCP1252))
 		if err != nil {
 			fmt.Println("Error while opening GRF file:", err)
 			os.Exit(1)
