@@ -1,4 +1,4 @@
-module github.com/p2k/ropa
+module github.com/p2k/ropa/v2
 
 go 1.23.0
 

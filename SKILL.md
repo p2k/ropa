@@ -13,7 +13,7 @@ ROPA is a single Go binary (`ropa`) for Ragnarok Online GRF archives: the classi
 go build -o ropa .
 ```
 
-- cgo must be enabled, because Zopfli is C. The module path is `github.com/p2k/ropa`; internal imports use `github.com/p2k/ropa/grf` and `github.com/p2k/ropa/zopfli`. Users can also install with `go install github.com/p2k/ropa@latest`.
+- cgo must be enabled, because Zopfli is C. The module path is `github.com/p2k/ropa/v2`; internal imports use `github.com/p2k/ropa/v2/grf` and `github.com/p2k/ropa/v2/zopfli`. Users can also install with `go install github.com/p2k/ropa/v2@latest`.
 - In a sandbox where the Go build cache isn't writable, set `GOCACHE=$TMPDIR/gocache`.
 - `ropa version` prints the version. Release builds set it with `-ldflags "-X main.version=X.Y.Z"`; other builds use the module version Go records (a tag, a pseudo-version or `+dirty`), and fall back to `dev` plus the git revision.
 - There are no tests. `gofmt -l .`, `go vet ./...` and `staticcheck ./...` should be clean. Verify behaviour by running the binary on a throwaway GRF (see "Smoke test" below).
@@ -138,9 +138,9 @@ Expected output: `data/t/a.txt` and `data/t/b.txt -> data/t/a.txt`. Then confirm
 
 ## Library (`grf` package) pointers
 
-- Import path: `github.com/p2k/ropa/grf` (needs cgo, since it uses the Zopfli wrapper).
-- `grf.Open(path, readonly, koreanFilenames)` and `grf.Create(...)` return an `*Archive`. Always call `Close()`: that is when the file table is written.
-- `grf.CreateWide` creates a wide archive. `IsWide`, `SetWide` and `SetMagicBytes` inspect or change the format of an open archive; the change is written with the file table. `MagicBytesMaster` and `MagicBytesHorizon` are the two signatures. Offsets (`FileHeader.Offset`, `Archive.FileTableOffset`) are `uint64`; a narrow archive refuses data beyond 4 GiB with `ErrTooLargeForNarrow`.
+- Import path: `github.com/p2k/ropa/v2/grf` (needs cgo, since it uses the Zopfli wrapper).
+- `grf.Open(path, opts...)` and `grf.Create(path, opts...)` return an `*Archive`; `grf.OpenIO(file, size, opts...)` reads from any `io.ReadSeekCloser`. Options: `grf.Writable(true)` (Open is read-only by default), `grf.KoreanFilenames(false)` (Windows-1252 names; Korean is the default), and for `Create` only `grf.Wide(true)` and `grf.MagicBytes(sig)`. Always call `Close()`: that is when the file table is written.
+- `IsWide`, `SetWide` and `SetMagicBytes` inspect or change the format of an open archive; the change is written with the file table. `MagicBytesMaster` and `MagicBytesHorizon` are the two signatures. Offsets (`FileHeader.Offset`, `Archive.FileTableOffset`) are `uint64`; a narrow archive refuses data beyond 4 GiB with `ErrTooLargeForNarrow`.
 - `Archive` implements `fs.FS`, `ReadDirFS`, `StatFS` and `GlobFS`. `Put`/`PutBytes` compress; `RawPut` stores pre-compressed zlib; `Link`/`LinkHeader` create links, which are entries that share an offset. Links are copy-on-write: writing to one member gives only that entry new data. The archive keeps `Linkname` up to date (see `grf/links.go`); don't set it yourself.
 - `NewPipeline(ar, workers, level)` compresses in parallel. Don't touch the archive until `Wait()` returns.
 - `Dedup`, `Sort`, `Defragment`, `HashAll`, `VerifyAll` and `SetGRFEditorEncryptionKey`/`EnsureEncryptionStatus` back the matching subcommands.

@@ -27,7 +27,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 )
 
 // formatOptions holds the -wide, -narrow, -horizon and -master flags of the
@@ -102,13 +102,9 @@ func describeFormat(ar *grf.Archive) string {
 // exist (unless readonly). With wide, a new archive uses the wide format, and
 // an existing one must already use it: -wide never converts. Prints errors.
 func openOrCreate(path string, readonly, koreanFilenames, wide bool) *grf.Archive {
-	ar, err := grf.Open(path, readonly, koreanFilenames)
+	ar, err := grf.Open(path, grf.Writable(!readonly), grf.KoreanFilenames(koreanFilenames))
 	if err != nil && !readonly && os.IsNotExist(err) {
-		if wide {
-			ar, err = grf.CreateWide(path, koreanFilenames)
-		} else {
-			ar, err = grf.Create(path, koreanFilenames)
-		}
+		ar, err = grf.Create(path, grf.Wide(wide), grf.KoreanFilenames(koreanFilenames))
 	} else if err == nil && wide && !ar.IsWide() {
 		ar.Close()
 		fmt.Printf("Error: \"%s\" uses the narrow (0x200) format. -wide only applies to new archives; use \"ropa optimize -wide\" to convert an existing one.\n", path)

@@ -24,7 +24,7 @@ package main
 import (
 	"context"
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"os"
 	"os/signal"
 
@@ -36,7 +36,7 @@ func runOptimize(grfFilePath, keyFilePath string, dedup, sort, defrag bool, form
 		return false
 	}
 
-	ar, err := grf.Open(grfFilePath, false, true)
+	ar, err := grf.Open(grfFilePath, grf.Writable(true))
 	if err != nil {
 		fmt.Println("Error while opening GRF file:", err)
 		return false

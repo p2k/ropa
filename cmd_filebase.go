@@ -31,8 +31,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/p2k/ropa/grf"
-	"github.com/p2k/ropa/zopfli"
+	"github.com/p2k/ropa/v2/grf"
+	"github.com/p2k/ropa/v2/zopfli"
 	"hash"
 	"io"
 	"io/fs"
@@ -787,7 +787,7 @@ func runFilebase(filebaseFilePath string, inputFilePathsPatterns []string, grfFi
 				})
 			}
 		} else {
-			ar, err := grf.Open(grfFilePath, true, true)
+			ar, err := grf.Open(grfFilePath)
 			fbar = ar
 			if err != nil {
 				if bar != nil {

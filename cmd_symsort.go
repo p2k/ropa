@@ -23,7 +23,7 @@ package main
 
 import (
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 )
 
 func runSymsort(path string) bool {

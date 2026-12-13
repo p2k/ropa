@@ -35,7 +35,7 @@ xattr -d com.apple.quarantine ropa
 You need Go 1.23 or newer and a C compiler, because Zopfli is built with cgo. The quickest way is `go install`, which puts `ropa` into `$(go env GOPATH)/bin`:
 
 ```bash
-go install github.com/p2k/ropa@latest
+go install github.com/p2k/ropa/v2@latest
 ```
 
 To build from a clone instead:
@@ -55,10 +55,22 @@ Builds from source report the version Go derives from the git tags, such as `1.0
 The GRF format support is a separate Go package that you can use in your own programs. It needs cgo as well.
 
 ```bash
-go get github.com/p2k/ropa/grf
+go get github.com/p2k/ropa/v2/grf
 ```
 
-The package documentation is on [pkg.go.dev](https://pkg.go.dev/github.com/p2k/ropa/grf).
+`Open` and `Create` take the path followed by any number of options. By default `Open` is read-only, names are decoded as Korean, and `Create` writes the narrow format:
+
+```go
+ar, err := grf.Open("data.grf", grf.Writable(true))
+if err != nil {
+	return err
+}
+defer ar.Close() // writes the file table
+
+wide, err := grf.Create("new.grf", grf.Wide(true))
+```
+
+The other options are `KoreanFilenames(false)` for Windows-1252 names and `MagicBytes` for a custom signature. The package documentation is on [pkg.go.dev](https://pkg.go.dev/github.com/p2k/ropa/v2/grf).
 
 Quick start
 -----------

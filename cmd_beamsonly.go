@@ -24,7 +24,7 @@ package main
 import (
 	"encoding/base64"
 	"fmt"
-	"github.com/p2k/ropa/grf"
+	"github.com/p2k/ropa/v2/grf"
 	"strings"
 )
 
@@ -38,7 +38,7 @@ func runBeamsonly(grfFilePaths []string, beamsonlyGRFPath, keyFilePath string) b
 	silence := make(map[string]bool)
 	for _, path := range grfFilePaths {
 		fmt.Println("Loading", path, "...")
-		ar, err := grf.Open(path, true, true)
+		ar, err := grf.Open(path)
 		if err != nil {
 			fmt.Println("Error:", err)
 			return false
@@ -53,7 +53,7 @@ func runBeamsonly(grfFilePaths []string, beamsonlyGRFPath, keyFilePath string) b
 	}
 
 	fmt.Println("Creating", beamsonlyGRFPath, "...")
-	ar, err := grf.Create(beamsonlyGRFPath, true)
+	ar, err := grf.Create(beamsonlyGRFPath)
 	if err != nil {
 		fmt.Println("Error:", err)
 		return false
