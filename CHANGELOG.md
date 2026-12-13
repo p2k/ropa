@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-14
+
+The command-line interface stays compatible and existing archives are unaffected. Programs using the `grf` package need to import `github.com/p2k/ropa/v2/grf` and pass options to `Open`, `OpenIO` and `Create`, as listed under Changed.
+
 ### Added
 
 - `list -l` shows each file's flags, offset, compressed size and size in aligned columns.
@@ -89,7 +93,8 @@ First tagged release.
 - Read errors in filebases, checksum, whiteout, integrity and `SYMLINKS` files were silently ignored, so a truncated file could be processed as if it were complete.
 - Hex hashes of the wrong length were partially accepted.
 
-[Unreleased]: https://github.com/p2k/ropa/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/p2k/ropa/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/p2k/ropa/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/p2k/ropa/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/p2k/ropa/compare/v1.0.1...v1.0.2
 [1.0.1]: https://github.com/p2k/ropa/compare/v1.0.0...v1.0.1
