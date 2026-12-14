@@ -98,6 +98,9 @@ func printUsage() {
    assemble     Assemble a GRF file from a filebase
    contentcheck Check a filebase content folder and delete broken files
    symsort      Sort a symlink file
+   keygen       Generate a signing key
+   sign         Sign files (index, filebases, integrity maps)
+   checksig     Check the signatures of files
    beamsonly    Build the beams-only GRF
    serve        Serve a GRF through WebDAV
    version      Print the version
@@ -215,6 +218,19 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 	filebaseCP1252 := filebase.Bool("cp1252", false, "Use mangled filenames instead of Korean")
 	filebaseKeyFile := filebase.String("key", "", "Path to the encryption key file")
 	filebaseQuiet := filebase.Bool("quiet", false, "Don't show progress")
+
+	keygen := flag.NewFlagSet("keygen", flag.ExitOnError)
+	setSubcommandUsage(keygen, "<key file>")
+
+	sign := flag.NewFlagSet("sign", flag.ExitOnError)
+	setSubcommandUsage(sign, `<files...>
+Writes <file>.sig for each file; for <name>.gz, the signature covers the
+uncompressed content and goes to <name>.sig.`)
+	signKeyFile := sign.String("key", "", "Path to the key file written by keygen (required)")
+
+	checksig := flag.NewFlagSet("checksig", flag.ExitOnError)
+	setSubcommandUsage(checksig, "<files...>")
+	checksigPubkey := checksig.String("pubkey", "", "Base64 public key, as printed by keygen (required)")
 
 	symsort := flag.NewFlagSet("symsort", flag.ExitOnError)
 	setSubcommandUsage(symsort, `<symlink file>`)
@@ -465,6 +481,36 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 		}
 		args := symsort.Args()
 		if !runSymsort(args[0]) {
+			os.Exit(1)
+		}
+	case "keygen":
+		keygen.Parse(os.Args[2:])
+		if keygen.NArg() != 1 {
+			fmt.Println("Error: missing path to key file")
+			keygen.Usage()
+			os.Exit(1)
+		}
+		if !runKeygen(keygen.Arg(0)) {
+			os.Exit(1)
+		}
+	case "sign":
+		sign.Parse(os.Args[2:])
+		if *signKeyFile == "" || sign.NArg() < 1 {
+			fmt.Println("Error: missing key file or files to sign")
+			sign.Usage()
+			os.Exit(1)
+		}
+		if !runSign(*signKeyFile, sign.Args()) {
+			os.Exit(1)
+		}
+	case "checksig":
+		checksig.Parse(os.Args[2:])
+		if *checksigPubkey == "" || checksig.NArg() < 1 {
+			fmt.Println("Error: missing public key or files to check")
+			checksig.Usage()
+			os.Exit(1)
+		}
+		if !runVerifySignature(*checksigPubkey, checksig.Args()) {
 			os.Exit(1)
 		}
 	case "contentcheck":
