@@ -183,6 +183,26 @@ ropa assemble rebuilt.grf client.filebase.yml.gz store
 - `assemble` builds a GRF from the `grf_contents` section by copying the pre-compressed blobs directly, so nothing is compressed again. It always creates the output file from scratch, in the wide format with `-wide`.
 - `ropa contentcheck <content dir>` re-hashes every blob and **deletes** any blob whose content doesn't match its name.
 
+### Signatures
+
+Launchers can require that the manifests they download are signed, so a compromised server or a man in the middle can't swap them. ROPA writes detached Ed25519 signatures:
+
+```bash
+ropa keygen release.key
+```
+
+```bash
+ropa sign -key release.key index.yml client.filebase.yml.gz store/integrity.yml.gz
+```
+
+```bash
+ropa checksig -pubkey <public key> index.yml client.filebase.yml.gz
+```
+
+- `keygen` writes the private key (keep it secret; it is never overwritten) and prints the public key in base64, which the launcher is built with.
+- `sign` writes `<file>.sig` with the base64 signature. For `<name>.gz`, the signature covers the uncompressed content and goes to `<name>.sig`, so the plain and the compressed variant share one signature. Sign again whenever a file changes.
+- `checksig` checks the signatures against a public key. It goes through all files and exits with 1 if any file is unreadable or its signature is missing or invalid.
+
 ### Other utilities
 
 - `symsort <SYMLINKS file or folder>` sorts a `SYMLINKS` file by path.

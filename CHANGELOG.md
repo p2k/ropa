@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `keygen`, `sign` and `checksig` create a signing key and write and check detached Ed25519 signatures (`<file>.sig`), for launchers that verify the manifests they download. A `.gz` file is signed over its uncompressed content.
+
 ## [2.0.0] - 2026-12-14
 
 The command-line interface stays compatible and existing archives are unaffected. Programs using the `grf` package need to import `github.com/p2k/ropa/v2/grf` and pass options to `Open`, `OpenIO` and `Create`, as listed under Changed.
