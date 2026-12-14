@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-14
+
 ### Added
 
 - `keygen`, `sign` and `checksig` create a signing key and write and check detached Ed25519 signatures (`<file>.sig`), for launchers that verify the manifests they download. A `.gz` file is signed over its uncompressed content.
@@ -97,7 +99,8 @@ First tagged release.
 - Read errors in filebases, checksum, whiteout, integrity and `SYMLINKS` files were silently ignored, so a truncated file could be processed as if it were complete.
 - Hex hashes of the wrong length were partially accepted.
 
-[Unreleased]: https://github.com/p2k/ropa/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/p2k/ropa/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/p2k/ropa/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/p2k/ropa/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/p2k/ropa/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/p2k/ropa/compare/v1.0.1...v1.0.2
