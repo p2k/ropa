@@ -129,8 +129,9 @@ func runVerifySignature(publicKey string, paths []string) bool {
 	for _, path := range paths {
 		data, sigPath, err := signatureTarget(path)
 		if err != nil {
-			fmt.Printf("Error while reading %s: %v\n", path, err)
-			return false
+			fmt.Printf("%s: unreadable (%v)\n", path, err)
+			ok = false
+			continue
 		}
 		b, err := os.ReadFile(sigPath)
 		if err != nil {

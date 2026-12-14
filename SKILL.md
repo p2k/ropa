@@ -53,7 +53,7 @@ Releases are created by `.github/workflows/release.yml` when a `vX.Y.Z` tag is p
 | Check content store | `ropa contentcheck CONTENTDIR` | Re-hashes every `.zl` blob and **deletes** mismatches. |
 | Signing key | `ropa keygen KEYFILE` | Writes the private key (base64 seed, mode 0600, never overwrites) and prints `Public key: <base64>`. |
 | Sign | `ropa sign -key KEYFILE FILE...` | Writes `FILE.sig` (base64 Ed25519). For `NAME.gz` it signs the uncompressed content and writes `NAME.sig`. Re-sign after every change. |
-| Check signatures | `ropa checksig -pubkey BASE64 FILE...` | Prints `ok`, `missing signature` or `invalid signature` per file; exits 1 if any fails. |
+| Check signatures | `ropa checksig -pubkey BASE64 FILE...` | Prints `ok`, `unreadable`, `missing signature` or `invalid signature` per file and checks all files; exits 1 if any fails. |
 | Sort SYMLINKS | `ropa symsort PATH` | PATH is a SYMLINKS file or the folder that contains one. |
 | Beams-only GRF | `ropa beamsonly [-output beamsonly.grf] [-keep F] a.grf...` | Silences every `.wav` except the item-drop sounds (or the paths listed in `-keep`). |
 
