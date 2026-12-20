@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `filebase -norecompress` stores the compressed streams of a GRF as content blobs as they are, which saves the time of compressing them again when the GRF has already been through `recompress`.
+
+### Fixed
+
+- `contentcheck` no longer stops at the `integrity.yml.gz` in the content folder; it only checks `.zl` blobs. A blob that isn't a valid zlib stream is now deleted like any other broken blob instead of stopping the check.
+
 ## [2.1.0] - 2026-12-14
 
 ### Added
