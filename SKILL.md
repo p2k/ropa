@@ -48,7 +48,7 @@ Releases are created by `.github/workflows/release.yml` when a `vX.Y.Z` tag is p
 | Recompress | `ropa recompress [-level 15] [-output b.grf] a.grf` | Without `-output` it writes `./<name>_recompress_.grf` and renames it over the input. |
 | Encrypt/decrypt | `ropa encrypt -key K a.grf` / `ropa decrypt -key K a.grf` | Works in place. Adds or removes the `__encryption.info` marker (a CRC32 of the key); a wrong key is rejected. |
 | WebDAV | `ropa serve [-port 8080] [-readonly] a.grf` | Binds to 127.0.0.1 only and blocks until Ctrl-C or `GET /close!`. Run it in the background and stop it via `/close!` so the archive is finalized. |
-| Filebase | `ropa filebase [-grf G] [-content DIR] [-whiteout F] [-grfname N] OUT.filebase.yml[.gz] [ROOTPATH...]` | See below. |
+| Filebase | `ropa filebase [-grf G] [-content DIR] [-norecompress] [-whiteout F] [-grfname N] OUT.filebase.yml[.gz] [ROOTPATH...]` | See below. |
 | Assemble | `ropa assemble OUT.grf FB.filebase.yml[.gz] CONTENTDIR` | Builds a GRF from `grf_contents` using the stored blobs as-is. **Overwrites OUT.grf.** |
 | Check content store | `ropa contentcheck CONTENTDIR` | Re-hashes every `.zl` blob and **deletes** mismatches. |
 | Signing key | `ropa keygen KEYFILE` | Writes the private key (base64 seed, mode 0600, never overwrites) and prints `Public key: <base64>`. |
@@ -110,7 +110,7 @@ grf_contents:
 
 - Indentation is 2 spaces per level, keys are path components, and a leaf value is `<blake3 of uncompressed content>-<size as 8 hex digits>`. An all-zero value is a whiteout (deleted file). Empty directories appear as keys with no value.
 - Keys are JSON-quoted only when YAML would need it. If you edit a filebase by hand, keep this exact shape (`assemble` relies on the line length of leaf entries).
-- The content store holds `<hash>-<size>.zl` zlib blobs (`.mp3` and `.grf` files are stored at level 0) plus `integrity.yml.gz` (`ROPAIntegrityMap/v1`, which maps stream hashes to content hashes). Existing blobs are never rewritten.
+- The content store holds `<hash>-<size>.zl` zlib blobs (`.mp3` and `.grf` files are stored at level 0) plus `integrity.yml.gz` (`ROPAIntegrityMap/v1`, which maps stream hashes to content hashes). Existing blobs are never rewritten. With `-norecompress`, compressed and unencrypted entries of a GRF file are stored with their stream as it is (use it after `recompress`); everything else is still compressed with `-compress`.
 - `-grf` accepts a GRF file or an extracted folder. With a folder, its top-level `SYMLINKS` file is used for links and is not itself listed as content. If the folder is named `data`, paths get a `data/` prefix and `SYMLINKS` is read from the parent folder, which is where `extract` writes it. Root inputs keep the path as typed, relative to the current directory, and anything whose name starts with `.` is skipped.
 
 ## Things to keep in mind

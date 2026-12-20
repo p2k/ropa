@@ -179,6 +179,7 @@ ropa assemble rebuilt.grf client.filebase.yml.gz store
 - `-grf` accepts a GRF file or an extracted folder. With a folder, its `SYMLINKS` file is honoured. A folder named `data` is placed under a `data/` prefix, and its `SYMLINKS` file is read from the parent folder, where `extract` puts it.
 - `-whiteout file` marks the listed paths as deleted (they get an all-zero hash), and `-grfname` records a GRF name override.
 - Without `-content`, only the manifest is written and no blobs are stored.
+- `-norecompress` stores the compressed streams of a GRF file as blobs as they are, instead of decompressing and compressing them again. Use it on a GRF that has already been through `recompress`, to save the time. Loose files, GRF entries stored without compression and encrypted entries are still compressed with `-compress`, and it has no effect when `-grf` is a folder.
 - A `.gz` suffix on the manifest name compresses it.
 - `assemble` builds a GRF from the `grf_contents` section by copying the pre-compressed blobs directly, so nothing is compressed again. It always creates the output file from scratch, in the wide format with `-wide`.
 - `ropa contentcheck <content dir>` re-hashes every blob and **deletes** any blob whose content doesn't match its name.

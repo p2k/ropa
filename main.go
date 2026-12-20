@@ -215,6 +215,7 @@ The filebase file should end with ".filebase.yml" or ".filebase.yml.gz". Input f
 	filebaseWhiteout := filebase.String("whiteout", "", "Path to a file containing a list of file names to whiteout")
 	filebaseContent := filebase.String("content", "", "Path to the content folder for updating")
 	filebaseCompress := filebase.Int("compress", 15, "Compression level")
+	filebaseNoRecompress := filebase.Bool("norecompress", false, "Store compressed files from the GRF as they are instead of compressing them again")
 	filebaseCP1252 := filebase.Bool("cp1252", false, "Use mangled filenames instead of Korean")
 	filebaseKeyFile := filebase.String("key", "", "Path to the encryption key file")
 	filebaseQuiet := filebase.Bool("quiet", false, "Don't show progress")
@@ -469,7 +470,7 @@ uncompressed content and goes to <name>.sig.`)
 			os.Exit(1)
 		}
 		args := filebase.Args()
-		if !runFilebase(args[0], args[1:], *filebaseGRF, *filebaseGRFName, *filebaseWhiteout, *filebaseContent, *filebaseKeyFile, *filebaseCompress, !*filebaseCP1252, *filebaseQuiet) {
+		if !runFilebase(args[0], args[1:], *filebaseGRF, *filebaseGRFName, *filebaseWhiteout, *filebaseContent, *filebaseKeyFile, *filebaseCompress, *filebaseNoRecompress, !*filebaseCP1252, *filebaseQuiet) {
 			os.Exit(1)
 		}
 	case "symsort":

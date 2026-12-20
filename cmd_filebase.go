@@ -111,18 +111,31 @@ func (g *virtualGRF) Get(name string, w io.Writer) (int64, error) {
 	return n, nil
 }
 
+// RawGet always fails: an extracted folder has no compressed streams.
+func (g *virtualGRF) RawGet(name string, w io.Writer) (int64, error) {
+	return 0, errors.New("no raw streams in a folder")
+}
+
+// Head returns a fake header without flags, so its files are always compressed.
+func (g *virtualGRF) Head(name string) *grf.FileHeader {
+	return &grf.FileHeader{Name: name}
+}
+
 // filebaseGRF is the common interface of grf.Archive and virtualGRF used for
 // reading the GRF contents of a filebase.
 type filebaseGRF interface {
 	Hash(name string) (grf.FileHeaderHash, error)
 	Get(name string, w io.Writer) (int64, error)
+	RawGet(name string, w io.Writer) (int64, error)
+	Head(name string) *grf.FileHeader
 }
 
 // writeContentIfNeeded stores d as "<hash>-<size>.zl" in the content folder
 // unless a non-empty file of that name exists. The stored zlib stream is fed to
 // s (if not nil) so the caller gets the stream hash for the integrity map. MP3
-// and GRF files are already compressed and are stored with level 0.
-func (e *filebaseEntry) writeContentIfNeeded(contentFolderPath string, h grf.FileHeaderHash, s hash.Hash, d []byte, compress int) error {
+// and GRF files are already compressed and are stored with level 0. If raw is
+// set, d already is a zlib stream and is stored as it is.
+func (e *filebaseEntry) writeContentIfNeeded(contentFolderPath string, h grf.FileHeaderHash, s hash.Hash, d []byte, compress int, raw bool) error {
 	contentPath := filepath.Join(contentFolderPath, fmt.Sprintf("%s-%08x.zl", h.Hex(), e.size))
 	fi, err := os.Stat(contentPath)
 	if err != nil || fi.Size() == 0 {
@@ -135,7 +148,12 @@ func (e *filebaseEntry) writeContentIfNeeded(contentFolderPath string, h grf.Fil
 				return err
 			}
 			defer w.Close()
-			if compress < 10 {
+			if raw {
+				if s != nil {
+					s.Write(d)
+				}
+				_, err = w.Write(d)
+			} else if compress < 10 {
 				var zc *zlib.Writer
 				if s != nil {
 					zc, err = zlib.NewWriterLevel(io.MultiWriter(w, s), compress)
@@ -442,7 +460,7 @@ func (m *integrityMap) add(streamHasher hash.Hash, contentHash grf.FileHeaderHas
 	}
 }
 
-func runFilebase(filebaseFilePath string, inputFilePathsPatterns []string, grfFilePath, grfNameOverride, whiteoutFilePath, contentFolderPath, keyFilePath string, compress int, koreanFilenames, quiet bool) bool {
+func runFilebase(filebaseFilePath string, inputFilePathsPatterns []string, grfFilePath, grfNameOverride, whiteoutFilePath, contentFolderPath, keyFilePath string, compress int, noRecompress, koreanFilenames, quiet bool) bool {
 	hasher := blake3.New(32, nil)
 
 	imap := newIntegrityMap()
@@ -913,7 +931,7 @@ func runFilebase(filebaseFilePath string, inputFilePathsPatterns []string, grfFi
 
 			if writeContent {
 				hasher.Reset()
-				err = e.writeContentIfNeeded(contentFolderPath, h, hasher, bufo.Bytes(), compress)
+				err = e.writeContentIfNeeded(contentFolderPath, h, hasher, bufo.Bytes(), compress, false)
 				if err != nil {
 					if bar != nil {
 						bar.Exit()
@@ -971,7 +989,24 @@ func runFilebase(filebaseFilePath string, inputFilePathsPatterns []string, grfFi
 			}
 
 			if writeContent && !e.isSymlink {
-				_, err = fbar.Get(e.realpath, bufo)
+				// With -norecompress, a compressed and unencrypted stream is
+				// stored as it is.
+				raw := false
+				if noRecompress {
+					hd := fbar.Head(e.realpath)
+					raw = hd != nil && hd.Flags&grf.FileFlag != 0 && hd.Flags&(grf.MixcryptFlag|grf.DESFlag) == 0
+				}
+				if raw {
+					_, err = fbar.RawGet(e.realpath, bufo)
+					// GRF Editor encryption is only known after reading the stream.
+					if err == nil && fbar.Head(e.realpath).GRFEditorEncrypted {
+						raw = false
+						bufo.Reset()
+					}
+				}
+				if err == nil && !raw {
+					_, err = fbar.Get(e.realpath, bufo)
+				}
 				if err != nil {
 					if bar != nil {
 						bar.Exit()
@@ -990,7 +1025,7 @@ func runFilebase(filebaseFilePath string, inputFilePathsPatterns []string, grfFi
 					return false
 				}
 				hasher.Reset()
-				err = e.writeContentIfNeeded(contentFolderPath, h, hasher, bufo.Bytes(), compress)
+				err = e.writeContentIfNeeded(contentFolderPath, h, hasher, bufo.Bytes(), compress, raw)
 				if err != nil {
 					if bar != nil {
 						bar.Exit()
@@ -1047,28 +1082,29 @@ func runFilebase(filebaseFilePath string, inputFilePathsPatterns []string, grfFi
 	return finalMessage == "All done."
 }
 
-// runContentcheck decompresses every blob in the content folder and deletes
-// those whose content hash or size doesn't match the file name.
+// runContentcheck decompresses every ".zl" blob in the content folder and
+// deletes those that are unreadable or whose content hash or size doesn't match
+// the file name.
 func runContentcheck(contentFolderPath string) {
 	hasher := blake3.New(32, nil)
 	err := filepath.WalkDir(contentFolderPath, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() {
+		// Only blobs are checked; integrity.yml.gz and anything else is left alone.
+		if d.IsDir() || !strings.HasSuffix(d.Name(), ".zl") {
 			return nil
 		}
 		r, err := os.Open(path)
 		if err != nil {
 			return err
 		}
-		zr, err := zlib.NewReader(r)
-		if err != nil {
-			r.Close()
-			return err
-		}
 		hasher.Reset()
-		size, err := io.Copy(hasher, zr)
+		var size int64
+		zr, err := zlib.NewReader(r)
+		if err == nil {
+			size, err = io.Copy(hasher, zr)
+		}
 		r.Close()
 		expected := fmt.Sprintf("%s-%08x.zl", hex.EncodeToString(hasher.Sum(nil)), size)
 		if err != nil {
