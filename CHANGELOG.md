@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-20
+
 ### Added
 
 - `filebase -norecompress` stores the compressed streams of a GRF as content blobs as they are, which saves the time of compressing them again when the GRF has already been through `recompress`.
@@ -107,7 +109,8 @@ First tagged release.
 - Read errors in filebases, checksum, whiteout, integrity and `SYMLINKS` files were silently ignored, so a truncated file could be processed as if it were complete.
 - Hex hashes of the wrong length were partially accepted.
 
-[Unreleased]: https://github.com/p2k/ropa/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/p2k/ropa/compare/v2.2.0...HEAD
+[2.2.0]: https://github.com/p2k/ropa/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/p2k/ropa/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/p2k/ropa/compare/v1.1.0...v2.0.0
 [1.1.0]: https://github.com/p2k/ropa/compare/v1.0.2...v1.1.0
